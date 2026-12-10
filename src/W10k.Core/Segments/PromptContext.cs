@@ -13,4 +13,5 @@ public sealed class PromptContext
     public bool Ascii { get; init; }
     public int DurationThresholdMs { get; init; } = 2000;
     public GitStatusLimits Limits { get; init; } = new();
+    public PromptStyle Style { get; init; } = PromptStyle.ForPreset(PromptPreset.Lean, PromptSeparator.Nerd);
 }

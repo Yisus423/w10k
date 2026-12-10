@@ -29,6 +29,7 @@ public sealed class Engine : IDisposable
     private readonly ConcurrentDictionary<string, string> _repoRoot = new(StringComparer.OrdinalIgnoreCase);
     private readonly GitStatusLimits _limits;
     private readonly StatusCacheStore _store;
+    private PromptStyle _style = PromptStyle.ForPreset(PromptPreset.Lean, PromptSeparator.Nerd);
     private long _lastFlush;
     private int _flushGate;
     private readonly IPromptSegment[] _segments =
@@ -53,12 +54,27 @@ public sealed class Engine : IDisposable
 
     private sealed record CachedStatus(GitStatusResponse Response, long Ticks);
 
-    public Engine(string moduleRoot, GitStatusLimits? limits = null, StatusCacheStore? store = null)
+    public Engine(string moduleRoot, GitStatusLimits? limits = null, StatusCacheStore? store = null, W10kConfig? config = null)
     {
         _root = moduleRoot;
         _limits = limits ?? new GitStatusLimits();
         _store = store ?? new StatusCacheStore();
+        ApplyConfig(config ?? new W10kConfig());
         SeedFromStore();
+    }
+
+    /// <summary>Active configuration; preset, separator and toggles drive the render.</summary>
+    public W10kConfig Config { get; private set; } = new();
+
+    /// <summary>Applies a configuration (S8) to the live engine.</summary>
+    public void ApplyConfig(W10kConfig config)
+    {
+        Config = config ?? new W10kConfig();
+        TwoLine = Config.TwoLine;
+        Ascii = Config.Separator == PromptSeparator.Ascii;
+        DurationThresholdMs = Config.DurationThresholdMs;
+        WaitBudgetMs = Config.WaitBudgetMs;
+        _style = PromptStyle.ForPreset(Config.Preset, Config.Separator);
     }
 
     /// <summary>Seeds the in-memory cache with the persisted status (stale, fallback only).</summary>
@@ -154,11 +170,41 @@ public sealed class Engine : IDisposable
             Ascii = Ascii,
             DurationThresholdMs = DurationThresholdMs,
             Limits = _limits,
+            Style = _style,
         };
 
+        return Compose(ctx);
+    }
+
+    /// <summary>Left prompt plus an optional right-aligned segment (S8 right prompt).</summary>
+    private string Compose(PromptContext ctx)
+    {
         var sb = new StringBuilder(192);
-        foreach (var segment in _segments) sb.Append(segment.Render(ctx));
+        foreach (var segment in _segments)
+        {
+            // With a right prompt the duration lives on the right edge, not inline.
+            if (Config.RightPrompt && !ctx.TwoLine && segment is DurationSegment) continue;
+            sb.Append(segment.Render(ctx));
+        }
+
+        if (Config.RightPrompt && !ctx.TwoLine)
+        {
+            string? right = new DurationSegment().Render(ctx);
+            if (!string.IsNullOrEmpty(right))
+            {
+                int leftLen = Ansi.VisibleLength(sb.ToString());
+                int rightLen = Ansi.VisibleLength(right);
+                int pad = SafeWidth() - leftLen - rightLen;
+                sb.Append(pad > 0 ? new string(' ', pad) : "  ").Append(right);
+            }
+        }
         return sb.ToString();
+    }
+
+    /// <summary>Console width, or 0 when the output is redirected (headless/tests).</summary>
+    private static int SafeWidth()
+    {
+        try { return Console.WindowWidth; } catch { return 0; }
     }
 
     /// <summary>Exact directory hit, otherwise the warm status of the enclosing repository.</summary>
@@ -189,6 +235,35 @@ public sealed class Engine : IDisposable
             && path.StartsWith(r, StringComparison.OrdinalIgnoreCase)
             && (path[r.Length] == '\\' || path[r.Length] == '/');
     }
+
+    /// <summary>Renders a representative prompt without touching the daemon (S8 live preview).</summary>
+    public string RenderPreview()
+    {
+        var git = new GitStatusResponse
+        {
+            HasRepo = true,
+            LocalBranch = "main",
+            Ahead = 1,
+            NumStaged = 2,
+            NumUnstaged = 3,
+            NumUntracked = 4,
+        };
+        var ctx = new PromptContext
+        {
+            Cwd = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "projects", "demo"),
+            Success = true,
+            DurationMs = 3200,
+            Git = git,
+            TwoLine = TwoLine,
+            Ascii = Ascii,
+            DurationThresholdMs = DurationThresholdMs,
+            Limits = _limits,
+            Style = _style,
+        };
+        return Compose(ctx);
+    }
+
+
 
     /// <summary>Starts one background status request. Returns false when one is already in flight.</summary>
     private bool Refresh(string dir)

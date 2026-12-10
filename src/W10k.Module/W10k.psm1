@@ -11,12 +11,90 @@ if (-not (Test-Path $dll)) {
 Add-Type -Path $dll
 
 $script:engine = [W10k.Engine]::Start($PSScriptRoot)
-$script:engine.TwoLine = $false
-$script:engine.Ascii   = $false
+$script:config = [W10k.W10kConfig]::Load()
+$script:engine.ApplyConfig($script:config)
 
 # PowerShell's location is the source of truth; Environment.CurrentDirectory can diverge.
 function global:prompt {
     $script:engine.Render($?, $PWD.ProviderPath)
+}
+
+function script:Invoke-W10kConfigure {
+    if ([Console]::IsInputRedirected) {
+        throw 'w10k configure needs an interactive console.'
+    }
+
+    $cfg = $script:config
+    $saved = $false
+
+    while ($true) {
+        $script:engine.ApplyConfig($cfg)
+        Clear-Host
+        Write-Host 'w10k configure' -ForegroundColor Cyan
+        Write-Host ("preset: {0}   separator: {1}   two-line: {2}   transient: {3}   right: {4}" -f `
+            $cfg.Preset, $cfg.Separator, $cfg.TwoLine, $cfg.TransientPrompt, $cfg.RightPrompt)
+        Write-Host '1 Lean   2 Classic   3 Rainbow   4 Pure   |   s separator   l two-line   t transient   r right prompt' -ForegroundColor DarkGray
+        Write-Host 'q save & quit                             |   Esc quit without saving' -ForegroundColor DarkGray
+        Write-Host ''
+        Write-Host 'preview:' -ForegroundColor DarkGray
+        [Console]::Out.Write('  ' + $script:engine.RenderPreview() + 'git status --short' + "`n")
+
+        $key = [Console]::ReadKey($true)
+        switch ($key.KeyChar) {
+            '1' { $cfg.Preset = [W10k.PromptPreset]::Lean }
+            '2' { $cfg.Preset = [W10k.PromptPreset]::Classic }
+            '3' { $cfg.Preset = [W10k.PromptPreset]::Rainbow }
+            '4' { $cfg.Preset = [W10k.PromptPreset]::Pure }
+            's' {
+                $cfg.Separator = if ($cfg.Separator -eq [W10k.PromptSeparator]::Nerd) {
+                    [W10k.PromptSeparator]::Ascii
+                } else {
+                    [W10k.PromptSeparator]::Nerd
+                }
+            }
+            'l' { $cfg.TwoLine = -not $cfg.TwoLine }
+            't' { $cfg.TransientPrompt = -not $cfg.TransientPrompt }
+            'r' { $cfg.RightPrompt = -not $cfg.RightPrompt }
+            'q' { $cfg.Save(); $script:config = $cfg; $saved = $true }
+        }
+
+        if ($saved) { break }
+        if ($key.Key -eq [ConsoleKey]::Escape) {
+            $script:engine.ApplyConfig($script:config)
+            break
+        }
+    }
+
+    Clear-Host
+    if ($saved) {
+        Write-Host ("saved: {0}" -f [W10k.W10kConfig]::DefaultPath()) -ForegroundColor Green
+    } else {
+        Write-Host 'cancelled (nothing saved)' -ForegroundColor Yellow
+    }
+}
+
+function global:w10k {
+    [CmdletBinding()]
+    param(
+        [Parameter(Position = 0)]
+        [string] $Command = 'help'
+    )
+
+    switch ($Command.ToLowerInvariant()) {
+        'configure' { Invoke-W10kConfigure }
+        'status' {
+            'preset      : {0}' -f $script:config.Preset
+            'separator   : {0}' -f $script:config.Separator
+            'two-line    : {0}' -f $script:config.TwoLine
+            'transient   : {0}' -f $script:config.TransientPrompt
+            'right-prompt: {0}' -f $script:config.RightPrompt
+            'cache dirs  : {0}' -f $script:engine.CacheCount
+            'config file : {0}' -f [W10k.W10kConfig]::DefaultPath()
+        }
+        default {
+            'Usage: w10k configure | w10k status'
+        }
+    }
 }
 
 try { $script:engine.WarmUp($PWD.ProviderPath) } catch { }

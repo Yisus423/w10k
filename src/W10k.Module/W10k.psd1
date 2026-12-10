@@ -5,7 +5,7 @@
     Author            = 'w10k'
     Description       = 'Fast, native async prompt engine for PowerShell 7.4+'
     PowerShellVersion = '7.4'
-    FunctionsToExport = @()
+    FunctionsToExport = @('w10k')
     CmdletsToExport   = @()
     VariablesToExport = @()
     AliasesToExport   = @()
