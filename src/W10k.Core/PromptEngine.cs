@@ -19,6 +19,9 @@ public static class PromptEngine
 
     public static long LastDurationMs { get; set; }
 
+    /// <summary>Visible width of the rendered first line (for width/redraw diagnostics).</summary>
+    public static int LastLine1Visible { get; private set; }
+
     public static string Render(bool success)
     {
         var sb = new StringBuilder(256);
@@ -59,10 +62,13 @@ public static class PromptEngine
             if (pad > 0) sb.Append(' ', pad).Append(right);
         }
 
-        // Line 2: prompt sign
+        LastLine1Visible = Ansi.VisibleLength(sb.ToString());
+
+        // Line 2: prompt sign (ASCII fallback for consoles without the glyph in their code page)
+        string sign = Environment.GetEnvironmentVariable("W10K_SPIKE_ASCII") == "1" ? "> " : "❯ ";
         sb.Append('\n');
         sb.Append(Ansi.Fg(success ? (byte)0x5f : (byte)0xe0, success ? (byte)0xd7 : (byte)0x5f, success ? (byte)0x87 : (byte)0x5f))
-          .Append("❯ ")
+          .Append(sign)
           .Append(Ansi.Reset);
         return sb.ToString();
     }
