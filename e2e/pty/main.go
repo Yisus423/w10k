@@ -12,32 +12,24 @@ import (
 	"github.com/charmbracelet/x/xpty"
 )
 
-func promptLines(s string) []string {
-	var out []string
+func firstPrompt(s string) string {
 	for _, l := range strings.Split(s, "\n") {
 		t := strings.TrimRight(l, "\r ")
-		if strings.Contains(t, "❯") && !strings.Contains(t, "Run any command") {
-			out = append(out, t)
+		if strings.Contains(t, "❯") && !strings.Contains(t, "Run any command") && !strings.Contains(t, "Try:") {
+			return t
 		}
 	}
-	return out
+	return ""
 }
 
-func main() {
-	root := `C:\Users\jesus\proyectos\w10k`
-	moduleDir := root + `\out\W10k-test`
-	t := os.Getenv("TEMP")
-	repoA := t + `\w10k-repo-a`
-	deep := repoA + `\deep\nested`
-	repoB := t + `\w10k-repo-b`
-	cols, rows := 170, 24
+func run(root, moduleDir, startDir, cachePath string, actions func(emu *cvt.SafeEmulator), wait time.Duration, capture bool) string {
+	cols, rows := 170, 22
 	p, _ := xpty.NewPty(cols, rows)
 	defer p.Close()
-
 	cmd := exec.Command("pwsh", "-NoLogo", "-NoExit", "-NoProfile", "-File",
 		root+`\spike\run-module.ps1`, "-ModuleDir", moduleDir)
-	cmd.Dir = repoA
-	cmd.Env = append(os.Environ(), "TERM=xterm-256color")
+	cmd.Dir = startDir
+	cmd.Env = append(os.Environ(), "TERM=xterm-256color", "W10K_CACHE_PATH="+cachePath)
 	if err := p.Start(cmd); err != nil {
 		panic(err)
 	}
@@ -45,31 +37,44 @@ func main() {
 	defer emu.Close()
 	go io.Copy(p, emu)
 	go io.Copy(emu, p)
-
-	time.Sleep(4500 * time.Millisecond)
-	emu.SendText("echo ok\r")
-	time.Sleep(900 * time.Millisecond)
-
-	// intra-repo cd: must reuse the warm repo status instantly (alpha, no delay)
-	emu.SendText("cd " + deep + "\r")
-	time.Sleep(700 * time.Millisecond)
-
-	// cross-repo cd: beta; never alpha
-	emu.SendText("cd " + repoB + "\r")
-	time.Sleep(1400 * time.Millisecond)
-	emu.SendText("echo ok\r")
-	time.Sleep(900 * time.Millisecond)
-
-	screen := emu.String()
-	fmt.Println("==== FULL SCREEN ====")
-	fmt.Println(screen)
-	fmt.Println("==== PROMPT LINES ====")
-	for i, l := range promptLines(screen) {
-		fmt.Printf("[%d] %s\n", i, l)
+	time.Sleep(wait)
+	if actions != nil {
+		actions(emu)
 	}
-	fmt.Println("count-alpha:", strings.Count(screen, "alpha"))
-	fmt.Println("count-beta :", strings.Count(screen, "beta"))
-
+	var s string
+	if capture {
+		s = emu.String()
+	}
 	emu.SendText("exit\r")
-	time.Sleep(300 * time.Millisecond)
+	time.Sleep(400 * time.Millisecond)
+	return s
+}
+
+func main() {
+	root := `C:\Users\jesus\proyectos\w10k`
+	moduleDir := root + `\out\W10k-test`
+	repoA := os.Getenv("TEMP") + `\w10k-repo-a`
+	cachePath := os.Getenv("TEMP") + `\w10k-persist-test.json`
+	_ = os.Remove(cachePath)
+
+	// Shell 1: warm repoA, let the cache flush, then exit.
+	run(root, moduleDir, repoA, cachePath, func(emu *cvt.SafeEmulator) {
+		emu.SendText("echo ok\r")
+		time.Sleep(1500 * time.Millisecond)
+	}, 4500*time.Millisecond, false)
+
+	fi, err := os.Stat(cachePath)
+	if err != nil {
+		fmt.Println("CACHE FILE MISSING:", err)
+	} else {
+		fmt.Printf("cache file: %d bytes\n", fi.Size())
+	}
+
+	// Shell 2: fresh process; first prompt must already show alpha from disk.
+	screen := run(root, moduleDir, repoA, cachePath, nil, 2500*time.Millisecond, true)
+	fmt.Println("==== SHELL 2 FIRST PROMPT ====")
+	fmt.Println(firstPrompt(screen))
+	fmt.Println("has-alpha:", strings.Contains(firstPrompt(screen), "alpha"))
+	fmt.Println("==== SHELL 2 SCREEN ====")
+	fmt.Println(screen)
 }

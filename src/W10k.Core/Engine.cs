@@ -28,6 +28,9 @@ public sealed class Engine : IDisposable
     // same repository reuse its warm status, while a different repo never matches.
     private readonly ConcurrentDictionary<string, string> _repoRoot = new(StringComparer.OrdinalIgnoreCase);
     private readonly GitStatusLimits _limits;
+    private readonly StatusCacheStore _store;
+    private long _lastFlush;
+    private int _flushGate;
     private readonly IPromptSegment[] _segments =
     [
         new DirectorySegment(),
@@ -50,10 +53,23 @@ public sealed class Engine : IDisposable
 
     private sealed record CachedStatus(GitStatusResponse Response, long Ticks);
 
-    public Engine(string moduleRoot, GitStatusLimits? limits = null)
+    public Engine(string moduleRoot, GitStatusLimits? limits = null, StatusCacheStore? store = null)
     {
         _root = moduleRoot;
         _limits = limits ?? new GitStatusLimits();
+        _store = store ?? new StatusCacheStore();
+        SeedFromStore();
+    }
+
+    /// <summary>Seeds the in-memory cache with the persisted status (stale, fallback only).</summary>
+    private void SeedFromStore()
+    {
+        foreach (var entry in _store.Load())
+        {
+            // Ticks = 0: never mistaken for this request's fresh result, only a fallback.
+            _cache[entry.Dir] = new CachedStatus(entry.Response, 0);
+            _repoRoot[entry.Dir] = entry.Root;
+        }
     }
 
     /// <summary>How long Render may block waiting for a fresh status before using the cache.</summary>
@@ -192,6 +208,7 @@ public sealed class Engine : IDisposable
                 _cache[dir] = new CachedStatus(response, Environment.TickCount64);
                 _repoRoot[dir] = response.HasRepo ? MsysPath.FromPosix(response.WorkDir) : string.Empty;
                 Interlocked.Increment(ref _refreshCompleted);
+                MaybeFlush();
             }
             catch (OperationCanceledException)
             {
@@ -216,6 +233,33 @@ public sealed class Engine : IDisposable
         return true;
     }
 
+    /// <summary>Writes the current cache to disk at most twice a second (best effort).</summary>
+    private void MaybeFlush(bool force = false)
+    {
+        long now = Environment.TickCount64;
+        if (!force && now - Interlocked.Read(ref _lastFlush) < 500) return;
+        if (Interlocked.CompareExchange(ref _flushGate, 1, 0) != 0) return;
+        try
+        {
+            Interlocked.Exchange(ref _lastFlush, now);
+            var entries = new List<StatusCacheStore.Entry>(_cache.Count);
+            long savedAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            foreach (var kv in _cache)
+            {
+                _repoRoot.TryGetValue(kv.Key, out string? root);
+                entries.Add(new StatusCacheStore.Entry
+                {
+                    Dir = kv.Key,
+                    Root = root ?? string.Empty,
+                    SavedAtUnix = savedAt,
+                    Response = kv.Value.Response,
+                });
+            }
+            _store.Save(entries);
+        }
+        finally { Interlocked.Exchange(ref _flushGate, 0); }
+    }
+
     private void ResetClient()
     {
         GitStatusClient? old;
@@ -228,6 +272,7 @@ public sealed class Engine : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        try { MaybeFlush(force: true); } catch { }
         GitStatusClient? client;
         lock (_gate) { client = _client; _client = null; }
         if (client is null) return;
