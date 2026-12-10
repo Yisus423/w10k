@@ -54,6 +54,9 @@ public sealed class W10kConfig
         }
     }
 
+    /// <summary>Shallow copy, enough for the immutable scalar settings.</summary>
+    public W10kConfig Clone() => (W10kConfig)MemberwiseClone();
+
     public void Save(string? path = null)
     {
         string p = path ?? DefaultPath();

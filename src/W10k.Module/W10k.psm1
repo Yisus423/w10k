@@ -13,13 +13,13 @@ Add-Type -Path $dll
 $script:engine = [W10k.Engine]::Start($PSScriptRoot)
 $script:config = [W10k.W10kConfig]::Load()
 $script:engine.ApplyConfig($script:config)
+$script:w10kTransientInstalled = $false
+# Strict mode forbids reading an unset variable; the prompt reads this on every render.
+$global:__w10kTransient = $false
 
 # S5 transient prompt: an Enter key handler re-invokes the prompt with the global flag set,
-# so the line collapses to just the sign before the command output is printed. Unlike a
-# background thread, a PSReadLine key handler runs with a runspace, so InvokePrompt() calls
-# our prompt instead of rendering the startup-default "PS>".
-$script:w10kTransientInstalled = $false
-
+# so the line collapses to just the sign before the command output is printed. A PSReadLine
+# key handler runs with a runspace, so InvokePrompt() calls our prompt (unlike background threads).
 function script:Enable-W10kTransient([bool] $Enabled) {
     if (-not (Get-Command Set-PSReadLineKeyHandler -ErrorAction SilentlyContinue)) { return }
     if ($Enabled) {
@@ -49,64 +49,173 @@ function global:prompt {
 }
 
 try { Enable-W10kTransient ([bool]$script:config.TransientPrompt) } catch { }
+try { $script:engine.WarmUp($PWD.ProviderPath) } catch { }
+
+function script:Show-W10kHelp {
+@'
+w10k - fast native prompt for PowerShell 7.4+
+
+Usage:
+  w10k                 show this help
+  w10k status          show current settings
+  w10k configure       open the interactive configurator
+  w10k configure -h    configure help
+
+Options:
+  -h, -Help            show help
+'@
+}
+
+function script:Show-W10kConfigureHelp {
+@'
+w10k configure - interactive prompt configurator
+
+Keys:
+  up / down      move between settings
+  left / right   change the selected value
+  Enter, Space   toggle a switch or cycle a choice
+  1..5           jump to a setting
+  s, q           save and quit
+  Esc            quit without saving
+
+Settings:
+  Preset         Lean | Classic | Rainbow | Pure
+  Separator      Nerd (powerline glyphs) | Ascii
+  Two-line       one line by default; two lines when on
+  Transient      collapse the previous command line to the prompt sign
+  Right prompt   show the command duration at the right edge
+
+Saved to ~/.config/w10k/w10k.json
+'@
+}
+
+function script:Get-W10kSetting([W10k.W10kConfig] $cfg, [string] $Key) {
+    switch ($Key) {
+        'Preset' { return [string]$cfg.Preset }
+        'Separator' { return [string]$cfg.Separator }
+        'TwoLine' { return $(if ($cfg.TwoLine) { 'on' } else { 'off' }) }
+        'TransientPrompt' { return $(if ($cfg.TransientPrompt) { 'on' } else { 'off' }) }
+        'RightPrompt' { return $(if ($cfg.RightPrompt) { 'on' } else { 'off' }) }
+    }
+}
+
+function script:Set-W10kSetting([W10k.W10kConfig] $cfg, [string] $Key, [int] $Step) {
+    switch ($Key) {
+        'Preset' {
+            $values = [Enum]::GetValues([W10k.PromptPreset])
+            $i = [Array]::IndexOf($values, $cfg.Preset)
+            $cfg.Preset = $values[($i + $Step + $values.Length) % $values.Length]
+        }
+        'Separator' {
+            $values = [Enum]::GetValues([W10k.PromptSeparator])
+            $i = [Array]::IndexOf($values, $cfg.Separator)
+            $cfg.Separator = $values[($i + $Step + $values.Length) % $values.Length]
+        }
+        'TwoLine' { $cfg.TwoLine = -not $cfg.TwoLine }
+        'TransientPrompt' { $cfg.TransientPrompt = -not $cfg.TransientPrompt }
+        'RightPrompt' { $cfg.RightPrompt = -not $cfg.RightPrompt }
+    }
+}
+
+function script:Write-W10kPreview {
+    $cmd = 'git status --short'
+    $width = 0
+    try { $width = [Console]::WindowWidth } catch { }
+    if ($width -gt 0) {
+        # The engine places the sample command after the sign; the right prompt goes to the edge.
+        $preview = $script:engine.RenderPreview([Math]::Max(20, $width - 4), $cmd)
+    }
+    else {
+        $preview = $script:engine.RenderPreview()
+    }
+    [Console]::Out.Write('   ' + $preview + "`n")
+}
 
 function script:Invoke-W10kConfigure {
-    if ([Console]::IsInputRedirected) {
-        throw 'w10k configure needs an interactive console.'
-    }
+    param([switch] $Help)
+    if ($Help) { Show-W10kConfigureHelp; return }
+    if ([Console]::IsInputRedirected) { throw 'w10k configure needs an interactive console.' }
 
-    $cfg = $script:config
+    $rows = @(
+        @{ Key = 'Preset'; Label = 'Preset'; Hint = 'Lean | Classic | Rainbow | Pure' }
+        @{ Key = 'Separator'; Label = 'Separator'; Hint = 'Nerd | Ascii' }
+        @{ Key = 'TwoLine'; Label = 'Two-line' }
+        @{ Key = 'TransientPrompt'; Label = 'Transient' }
+        @{ Key = 'RightPrompt'; Label = 'Right prompt' }
+    )
+    $cfg = $script:config.Clone()
+    $selected = 0
     $saved = $false
+    $oldEncoding = $null
+    try { $oldEncoding = [Console]::OutputEncoding } catch { }
 
-    while ($true) {
-        $script:engine.ApplyConfig($cfg)
-        Clear-Host
-        Write-Host 'w10k configure' -ForegroundColor Cyan
-        Write-Host ("preset: {0}   separator: {1}   two-line: {2}   transient: {3}   right: {4}" -f `
-            $cfg.Preset, $cfg.Separator, $cfg.TwoLine, $cfg.TransientPrompt, $cfg.RightPrompt)
-        Write-Host '1 Lean   2 Classic   3 Rainbow   4 Pure   |   s separator   l two-line   t transient   r right prompt' -ForegroundColor DarkGray
-        Write-Host 'q save & quit                             |   Esc quit without saving' -ForegroundColor DarkGray
-        Write-Host ''
-        Write-Host 'preview:' -ForegroundColor DarkGray
-        [Console]::Out.Write('  ' + $script:engine.RenderPreview() + 'git status --short' + "`n")
+    try {
+        # The real prompt is written by PSReadLine in UTF-8; [Console]::Out uses the
+        # code page, which turned ❯ / ↑ / powerline glyphs into '?'. Force UTF-8 here.
+        try { [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false) } catch { }
 
-        $key = [Console]::ReadKey($true)
-        switch ($key.KeyChar) {
-            '1' { $cfg.Preset = [W10k.PromptPreset]::Lean }
-            '2' { $cfg.Preset = [W10k.PromptPreset]::Classic }
-            '3' { $cfg.Preset = [W10k.PromptPreset]::Rainbow }
-            '4' { $cfg.Preset = [W10k.PromptPreset]::Pure }
-            's' {
-                $cfg.Separator = if ($cfg.Separator -eq [W10k.PromptSeparator]::Nerd) {
-                    [W10k.PromptSeparator]::Ascii
-                } else {
-                    [W10k.PromptSeparator]::Nerd
+        while ($true) {
+            $script:engine.ApplyConfig($cfg)
+            Clear-Host
+            Write-Host ' w10k configure' -ForegroundColor Cyan
+            Write-Host ' up/down move   left/right change   Enter toggle   s save   Esc cancel' -ForegroundColor DarkGray
+            Write-Host ''
+
+            for ($i = 0; $i -lt $rows.Count; $i++) {
+                $value = Get-W10kSetting $cfg $rows[$i].Key
+                $text = ' {0} {1,-10}' -f ($rows[$i].Label.PadRight(13)), $value
+                $hint = if ($rows[$i].ContainsKey('Hint')) { '   ' + $rows[$i].Hint } else { '' }
+                if ($i -eq $selected) {
+                    Write-Host (' >' + $text.PadRight(30)) -ForegroundColor Black -BackgroundColor Cyan -NoNewline
+                    Write-Host $hint -ForegroundColor DarkGray
+                }
+                else {
+                    Write-Host ('  ' + $text) -NoNewline
+                    Write-Host $hint -ForegroundColor DarkGray
                 }
             }
-            'l' { $cfg.TwoLine = -not $cfg.TwoLine }
-            't' { $cfg.TransientPrompt = -not $cfg.TransientPrompt }
-            'r' { $cfg.RightPrompt = -not $cfg.RightPrompt }
-            'q' {
-                $cfg.Save()
-                $script:config = $cfg
-                Enable-W10kTransient ([bool]$cfg.TransientPrompt)
-                $saved = $true
-            }
-        }
 
-        if ($saved) { break }
-        if ($key.Key -eq [ConsoleKey]::Escape) {
-            $script:engine.ApplyConfig($script:config)
-            Enable-W10kTransient ([bool]$script:config.TransientPrompt)
-            break
+            Write-Host ''
+            Write-Host ' preview:' -ForegroundColor DarkGray
+            Write-W10kPreview
+
+            $key = [Console]::ReadKey($true)
+            $name = $key.Key.ToString()
+
+            if ($name -eq 'UpArrow') { $selected = ($selected - 1 + $rows.Count) % $rows.Count; continue }
+            if ($name -eq 'DownArrow') { $selected = ($selected + 1) % $rows.Count; continue }
+            if ($name -eq 'LeftArrow') { Set-W10kSetting $cfg $rows[$selected].Key -1; continue }
+            if ($name -eq 'RightArrow') { Set-W10kSetting $cfg $rows[$selected].Key 1; continue }
+            if ($name -eq 'Enter' -or $name -eq 'Spacebar') { Set-W10kSetting $cfg $rows[$selected].Key 1; continue }
+
+            if ($name -eq 'Escape') {
+                $script:engine.ApplyConfig($script:config)
+                Enable-W10kTransient ([bool]$script:config.TransientPrompt)
+                break
+            }
+
+            $char = [char]::ToLowerInvariant($key.KeyChar)
+            if ($char -eq 's' -or $char -eq 'q') { $saved = $true; break }
+            if ($char -ge '1' -and $char -le '5') { $selected = [int][string]$char - 1 }
         }
+    }
+    finally {
+        if ($oldEncoding) { try { [Console]::OutputEncoding = $oldEncoding } catch { } }
+    }
+
+    if ($saved) {
+        $cfg.Save()
+        $script:config = $cfg
+        $script:engine.ApplyConfig($cfg)
+        Enable-W10kTransient ([bool]$cfg.TransientPrompt)
     }
 
     Clear-Host
     if ($saved) {
-        Write-Host ("saved: {0}" -f [W10k.W10kConfig]::DefaultPath()) -ForegroundColor Green
-    } else {
-        Write-Host 'cancelled (nothing saved)' -ForegroundColor Yellow
+        Write-Host (" saved: {0}" -f [W10k.W10kConfig]::DefaultPath()) -ForegroundColor Green
+    }
+    else {
+        Write-Host ' cancelled (nothing saved)' -ForegroundColor Yellow
     }
 }
 
@@ -114,11 +223,30 @@ function global:w10k {
     [CmdletBinding()]
     param(
         [Parameter(Position = 0)]
-        [string] $Command = 'help'
+        [string] $Command = 'help',
+
+        [Alias('h', '?')]
+        [switch] $Help,
+
+        [Parameter(ValueFromRemainingArguments = $true)]
+        [string[]] $Rest
     )
 
+    if ($Command.ToLowerInvariant() -eq 'configure') {
+        if ($Help -or ($Rest -contains '-h') -or ($Rest -contains '--help')) {
+            Show-W10kConfigureHelp
+            return
+        }
+        Invoke-W10kConfigure
+        return
+    }
+
+    if ($Help -or $Command -in '-h', '--help', 'help', '-?') {
+        Show-W10kHelp
+        return
+    }
+
     switch ($Command.ToLowerInvariant()) {
-        'configure' { Invoke-W10kConfigure }
         'status' {
             'preset      : {0}' -f $script:config.Preset
             'separator   : {0}' -f $script:config.Separator
@@ -128,13 +256,9 @@ function global:w10k {
             'cache dirs  : {0}' -f $script:engine.CacheCount
             'config file : {0}' -f [W10k.W10kConfig]::DefaultPath()
         }
-        default {
-            'Usage: w10k configure | w10k status'
-        }
+        default { Show-W10kHelp }
     }
 }
-
-try { $script:engine.WarmUp($PWD.ProviderPath) } catch { }
 
 $ExecutionContext.SessionState.Module.OnRemove = {
     try { $script:engine.Dispose() } catch { }

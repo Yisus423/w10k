@@ -94,6 +94,43 @@ public class ConfigTests
     }
 
     [Fact]
+    public void RenderPreview_CommandAfterSign_RightPromptAtEdge()
+    {
+        string cache = Path.Combine(Path.GetTempPath(), "w10k-pc-" + Guid.NewGuid().ToString("N") + ".json");
+        var cfg = new W10kConfig { RightPrompt = true, DurationThresholdMs = 1000 };
+        var eng = new Engine("unused-root", store: new StatusCacheStore(cache), config: cfg);
+        try
+        {
+            string s = eng.RenderPreview(100, "git status --short");
+            string plain = System.Text.RegularExpressions.Regex.Replace(s, "\x1b\\[[0-9;]*m", "");
+            // The command follows the sign, not the right prompt.
+            int sign = plain.IndexOf('\u276f');
+            int cmd = plain.IndexOf("git status --short");
+            int dur = plain.IndexOf("3200ms");
+            Assert.True(sign >= 0 && cmd > sign, "command must come after the sign");
+            Assert.True(dur > cmd, "right prompt must come after the command");
+            Assert.True(Ansi.VisibleLength(s) <= 100, $"visible {Ansi.VisibleLength(s)} > 100");
+            Assert.DoesNotContain("3200ms)", plain.Substring(cmd, dur - cmd));
+        }
+        finally { eng.Dispose(); if (File.Exists(cache)) File.Delete(cache); }
+    }
+
+    [Fact]
+    public void RenderPreview_WithWidth_KeepsRightPromptInside()
+    {
+        string cache = Path.Combine(Path.GetTempPath(), "w10k-pw-" + Guid.NewGuid().ToString("N") + ".json");
+        var cfg = new W10kConfig { RightPrompt = true, DurationThresholdMs = 1000 };
+        var eng = new Engine("unused-root", store: new StatusCacheStore(cache), config: cfg);
+        try
+        {
+            string s = eng.RenderPreview(80);
+            Assert.Contains("3200ms", s);
+            Assert.True(Ansi.VisibleLength(s) <= 80, $"visible {Ansi.VisibleLength(s)} > 80");
+        }
+        finally { eng.Dispose(); if (File.Exists(cache)) File.Delete(cache); }
+    }
+
+    [Fact]
     public void RenderTransient_IsJustTheSign()
     {
         var cache = Path.Combine(Path.GetTempPath(), "w10k-tr-" + Guid.NewGuid().ToString("N") + ".json");

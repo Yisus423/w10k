@@ -185,7 +185,7 @@ public sealed class Engine : IDisposable
     }
 
     /// <summary>Left prompt plus an optional right-aligned segment (S8 right prompt).</summary>
-    private string Compose(PromptContext ctx)
+    private string Compose(PromptContext ctx, int? width = null, string? suffix = null)
     {
         var sb = new StringBuilder(192);
         foreach (var segment in _segments)
@@ -195,6 +195,8 @@ public sealed class Engine : IDisposable
             sb.Append(segment.Render(ctx));
         }
 
+        if (!string.IsNullOrEmpty(suffix)) sb.Append(suffix);
+
         if (Config.RightPrompt && !ctx.TwoLine)
         {
             string? right = new DurationSegment().Render(ctx);
@@ -202,7 +204,7 @@ public sealed class Engine : IDisposable
             {
                 int leftLen = Ansi.VisibleLength(sb.ToString());
                 int rightLen = Ansi.VisibleLength(right);
-                int pad = SafeWidth() - leftLen - rightLen;
+                int pad = (width ?? SafeWidth()) - leftLen - rightLen;
                 sb.Append(pad > 0 ? new string(' ', pad) : "  ").Append(right);
             }
         }
@@ -245,7 +247,7 @@ public sealed class Engine : IDisposable
     }
 
     /// <summary>Renders a representative prompt without touching the daemon (S8 live preview).</summary>
-    public string RenderPreview()
+    public string RenderPreview(int? width = null, string? command = null)
     {
         var git = new GitStatusResponse
         {
@@ -268,7 +270,7 @@ public sealed class Engine : IDisposable
             Limits = _limits,
             Style = _style,
         };
-        return Compose(ctx);
+        return Compose(ctx, width, command);
     }
 
 
