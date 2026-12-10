@@ -4,6 +4,14 @@ using System.Text;
 namespace W10k.Git;
 
 /// <summary>
+/// How many staged/unstaged/conflicted/untracked entries gitstatusd may report.
+/// gitstatusd's factory default is 1 for each (p10k's icon-only mode). The w10k
+/// prompt shows real counts (S7), so these are raised; a count that reaches its
+/// cap is rendered as "N+".
+/// </summary>
+public sealed record GitStatusLimits(int MaxStaged = 99, int MaxUnstaged = 99, int MaxConflicted = 99, int MaxUntracked = 99);
+
+/// <summary>
 /// Long-lived client for gitstatusd over stdio pipes (S6).
 /// Requests are serialized; replies are matched by the opaque request id and
 /// stale replies from a cancelled request are discarded.
@@ -25,7 +33,7 @@ public sealed class GitStatusClient : IAsyncDisposable
         _fromDaemon = new StreamReader(proc.StandardOutput.BaseStream, new UTF8Encoding(false));
     }
 
-    public static GitStatusClient Start(string exePath, int numThreads = 1)
+    public static GitStatusClient Start(string exePath, int numThreads = 1, GitStatusLimits? limits = null)
     {
         if (!File.Exists(exePath))
             throw new FileNotFoundException("gitstatusd not found. Run scripts/fetch-gitstatusd.ps1.", exePath);
@@ -38,12 +46,29 @@ public sealed class GitStatusClient : IAsyncDisposable
             UseShellExecute = false,
             CreateNoWindow = true,
         };
-        psi.ArgumentList.Add("--num-threads");
-        psi.ArgumentList.Add(numThreads.ToString());
+        foreach (string arg in BuildArgs(numThreads, limits))
+            psi.ArgumentList.Add(arg);
 
         var proc = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start gitstatusd.");
         DrainErrors(proc);
         return new GitStatusClient(proc);
+    }
+
+    /// <summary>
+    /// Daemon arguments. Exposed for testing: the limits must be passed at spawn
+    /// time, otherwise gitstatusd reports at most 1 for every dirty counter.
+    /// </summary>
+    public static string[] BuildArgs(int numThreads = 1, GitStatusLimits? limits = null)
+    {
+        var l = limits ?? new GitStatusLimits();
+        return
+        [
+            "--num-threads", numThreads.ToString(),
+            "--max-num-staged", l.MaxStaged.ToString(),
+            "--max-num-unstaged", l.MaxUnstaged.ToString(),
+            "--max-num-conflicted", l.MaxConflicted.ToString(),
+            "--max-num-untracked", l.MaxUntracked.ToString(),
+        ];
     }
 
     private static void DrainErrors(Process proc)

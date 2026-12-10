@@ -7,3 +7,4 @@ bin/gitstatusd/
 artifacts/
 out/
 .atl/.skill-registry.cache.json
+e2e/ansi.raw
