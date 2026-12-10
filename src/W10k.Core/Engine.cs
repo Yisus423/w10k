@@ -1,30 +1,43 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Text;
 using W10k.Git;
+using W10k.Segments;
 
 namespace W10k;
 
 /// <summary>
 /// Owns the prompt lifecycle: the gitstatusd process and a per-directory status cache.
 ///
-/// Render asks for a fresh status and waits a short bounded time (see WaitBudgetMs) for it.
-/// If the daemon answers in time the prompt shows current state; otherwise it falls back to
-/// the previous cached status, so the prompt never blocks on a slow/cold daemon.
+/// Render asks for a fresh status and waits a short bounded time (WaitBudgetMs). If the
+/// daemon answers in time the prompt shows current state; otherwise it falls back to the
+/// cached status of THAT directory, so the prompt never blocks on a slow/cold daemon and
+/// never shows another directory's branch.
 ///
 /// Why not InvokePrompt redraw: on Windows, InvokePrompt called from a background thread
-/// renders PSReadLine's startup-default prompt ("PS&gt;") because the calling thread has no
-/// PowerShell runspace and therefore no `prompt` function; it also moves the cursor. The
-/// reliable model is to compute the status while the prompt is being built.
+/// renders PSReadLine's startup-default prompt ("PS>") because the calling thread has no
+/// PowerShell runspace; it also moves the cursor. The reliable model is to compute the
+/// status while PowerShell itself builds the prompt.
 /// </summary>
 public sealed class Engine : IDisposable
 {
     private readonly string _root;
     private readonly object _gate = new();
     private readonly ConcurrentDictionary<string, CachedStatus> _cache = new(StringComparer.OrdinalIgnoreCase);
-
+    // Queried directory -> Windows repo root ("" when not a repo). Lets a cd within the
+    // same repository reuse its warm status, while a different repo never matches.
+    private readonly ConcurrentDictionary<string, string> _repoRoot = new(StringComparer.OrdinalIgnoreCase);
     private readonly GitStatusLimits _limits;
+    private readonly IPromptSegment[] _segments =
+    [
+        new DirectorySegment(),
+        new GitSegment(),
+        new DurationSegment(),
+        new StatusSegment(),
+    ];
+
     private GitStatusClient? _client;
-    private volatile string? _currentDir;
+    private volatile string? _wantedDir;
     private bool _clientFailed;
     private int _refreshInFlight;
     private bool _disposed;
@@ -46,7 +59,7 @@ public sealed class Engine : IDisposable
     /// <summary>How long Render may block waiting for a fresh status before using the cache.</summary>
     public int WaitBudgetMs { get; set; } = 50;
 
-    /// <summary>Two-line layout. Safe now that the prompt is only rendered by PowerShell itself.</summary>
+    /// <summary>Two-line layout (opt-in; one line is the safe redraw base).</summary>
     public bool TwoLine { get; set; }
     public bool Ascii { get; set; }
     public int DurationThresholdMs { get; set; } = 2000;
@@ -55,7 +68,7 @@ public sealed class Engine : IDisposable
     public static Engine Start(string moduleRoot)
     {
         var engine = new Engine(moduleRoot);
-        // Start the daemon in the background so the very first real prompt is already warm.
+        // Start the daemon in the background so the first real prompt is already warm.
         _ = Task.Run(engine.EnsureClient);
         return engine;
     }
@@ -85,16 +98,18 @@ public sealed class Engine : IDisposable
     /// <summary>Warms the cache for the directory PowerShell currently sits in.</summary>
     public void WarmUp(string directory)
     {
-        _currentDir = directory;
+        _wantedDir = directory;
         Refresh(directory);
     }
 
     public string Render(bool success, string? directory = null)
     {
         string cwd = string.IsNullOrEmpty(directory) ? Environment.CurrentDirectory : directory;
-        _currentDir = cwd;
+        _wantedDir = cwd;
 
-        GitStatusResponse? git = _cache.TryGetValue(cwd, out var cached) ? cached.Response : null;
+        // Exact-cache hit, else the warm status of the repository that contains cwd.
+        // A different repo's workdir is not an ancestor, so its branch is never reused.
+        GitStatusResponse? git = LookupCached(cwd);
 
         // Ask for a fresh status and wait a bounded time. Ticks act as a freshness marker so a
         // previous entry is never mistaken for this request's result.
@@ -113,44 +128,50 @@ public sealed class Engine : IDisposable
             }
         }
 
-        var sb = new System.Text.StringBuilder(192);
-        sb.Append(Ansi.Fg(0x5f, 0xaf, 0xff)).Append(ShortenPath(cwd)).Append(Ansi.Reset);
+        var ctx = new PromptContext
+        {
+            Cwd = cwd,
+            Success = success,
+            DurationMs = LastDurationMs,
+            Git = git,
+            TwoLine = TwoLine,
+            Ascii = Ascii,
+            DurationThresholdMs = DurationThresholdMs,
+            Limits = _limits,
+        };
 
-        if (git is { HasRepo: true }) AppendGit(sb, git);
-
-        if (LastDurationMs >= DurationThresholdMs)
-            sb.Append(Ansi.Fg(0xff, 0xd7, 0x87)).Append(" (").Append(LastDurationMs).Append("ms)").Append(Ansi.Reset);
-
-        string sign = Ascii ? "> " : "❯ ";
-        string signColor = Ansi.Fg(
-            success ? (byte)0x5f : (byte)0xe0,
-            success ? (byte)0xd7 : (byte)0x5f,
-            success ? (byte)0x87 : (byte)0x5f);
-
-        if (TwoLine)
-            sb.Append('\n').Append(signColor).Append(sign).Append(Ansi.Reset);
-        else
-            sb.Append(' ').Append(signColor).Append(sign).Append(Ansi.Reset);
-
+        var sb = new StringBuilder(192);
+        foreach (var segment in _segments) sb.Append(segment.Render(ctx));
         return sb.ToString();
     }
 
-    private void AppendGit(System.Text.StringBuilder sb, GitStatusResponse g)
+    /// <summary>Exact directory hit, otherwise the warm status of the enclosing repository.</summary>
+    private GitStatusResponse? LookupCached(string cwd)
     {
-        sb.Append(' ').Append(Ansi.Fg(0x87, 0xd7, 0x87)).Append(g.LocalBranch).Append(Ansi.Reset);
-        if (g.Ahead > 0) sb.Append(Ansi.Fg(0x87, 0xd7, 0x87)).Append(" ↑").Append(g.Ahead).Append(Ansi.Reset);
-        if (g.Behind > 0) sb.Append(Ansi.Fg(0xd7, 0x87, 0x87)).Append(" ↓").Append(g.Behind).Append(Ansi.Reset);
-        if (g.NumConflicted > 0) AppendCount(sb, 0xff, 0x87, 0x87, '✖', g.NumConflicted, _limits.MaxConflicted);
-        if (g.NumStaged > 0) AppendCount(sb, 0x87, 0xd7, 0x87, '+', g.NumStaged, _limits.MaxStaged);
-        if (g.NumUnstaged > 0) AppendCount(sb, 0xff, 0xd7, 0x87, '!', g.NumUnstaged, _limits.MaxUnstaged);
-        if (g.NumUntracked > 0) AppendCount(sb, 0x87, 0xaf, 0xd7, '?', g.NumUntracked, _limits.MaxUntracked);
+        if (_cache.TryGetValue(cwd, out var exact)) return exact.Response;
+
+        GitStatusResponse? best = null;
+        int bestLen = -1;
+        foreach (var kv in _repoRoot)
+        {
+            string root = kv.Value;
+            if (root.Length == 0 || root.Length <= bestLen) continue;
+            if (!IsUnder(cwd, root)) continue;
+            if (!_cache.TryGetValue(kv.Key, out var entry) || !entry.Response.HasRepo) continue;
+            best = entry.Response;
+            bestLen = root.Length;
+        }
+        return best;
     }
 
-    private static void AppendCount(System.Text.StringBuilder sb, byte r, byte g, byte b, char sign, int count, int cap)
+    private static bool IsUnder(string path, string root)
     {
-        sb.Append(Ansi.Fg(r, g, b)).Append(' ').Append(sign).Append(count);
-        if (count >= cap) sb.Append('+');
-        sb.Append(Ansi.Reset);
+        string r = root.TrimEnd('\\', '/');
+        if (r.Length == 0) return false;
+        if (path.Equals(r, StringComparison.OrdinalIgnoreCase)) return true;
+        return path.Length > r.Length
+            && path.StartsWith(r, StringComparison.OrdinalIgnoreCase)
+            && (path[r.Length] == '\\' || path[r.Length] == '/');
     }
 
     /// <summary>Starts one background status request. Returns false when one is already in flight.</summary>
@@ -169,6 +190,7 @@ public sealed class Engine : IDisposable
                 var response = await client.GetStatusAsync(dir, timeout.Token).ConfigureAwait(false);
                 if (response is null) { LastRefreshError = "null response for " + dir; return; }
                 _cache[dir] = new CachedStatus(response, Environment.TickCount64);
+                _repoRoot[dir] = response.HasRepo ? MsysPath.FromPosix(response.WorkDir) : string.Empty;
                 Interlocked.Increment(ref _refreshCompleted);
             }
             catch (OperationCanceledException)
@@ -184,29 +206,14 @@ public sealed class Engine : IDisposable
             finally
             {
                 Interlocked.Exchange(ref _refreshInFlight, 0);
+                // Rapid cd: the in-flight request may have been for a directory we already left.
+                // Immediately fetch the current one so the next prompt is correct.
+                string? wanted = _wantedDir;
+                if (!_disposed && wanted is not null && !string.Equals(wanted, dir, StringComparison.OrdinalIgnoreCase))
+                    Refresh(wanted);
             }
         });
         return true;
-    }
-
-    private static string ShortenPath(string cwd)
-    {
-        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        string p = cwd.Replace('\\', '/');
-        string h = home.Replace('\\', '/');
-        if (!string.IsNullOrEmpty(h) && p.StartsWith(h, StringComparison.OrdinalIgnoreCase))
-            p = "~" + p[h.Length..];
-
-        var parts = p.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length <= 2) return p;
-
-        for (int i = 0; i < parts.Length - 2; i++)
-        {
-            string s = parts[i];
-            if (s.Length > 1 && s != "~" && !s.EndsWith(':'))
-                parts[i] = s[..1];
-        }
-        return string.Join('/', parts);
     }
 
     private void ResetClient()

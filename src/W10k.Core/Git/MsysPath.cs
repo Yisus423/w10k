@@ -40,4 +40,25 @@ public static class MsysPath
         if (result.Length > 1 && result.EndsWith('/')) result = result[..^1];
         return result;
     }
+
+    /// <summary>
+    /// Inverse of <see cref="ToPosix"/>. gitstatus reports the repo workdir in POSIX form;
+    /// the engine compares it with Windows directory paths to reuse a warm repo status.
+    /// </summary>
+    public static string FromPosix(string posix)
+    {
+        if (string.IsNullOrEmpty(posix)) return string.Empty;
+
+        if (posix.StartsWith("//", StringComparison.Ordinal)) // UNC
+            return posix.Replace('/', '\\');
+
+        if (posix.Length >= 2 && posix[0] == '/' && char.IsLetter(posix[1]))
+        {
+            char drive = char.ToUpperInvariant(posix[1]);
+            if (posix.Length == 2) return drive + ":\\";
+            return drive + ":\\" + posix[2..].TrimStart('/').Replace('/', '\\');
+        }
+
+        return posix.Replace('/', '\\');
+    }
 }
