@@ -6,6 +6,6 @@ BenchmarkDotNet.Artifacts/
 bin/gitstatusd/
 artifacts/
 out/
-.atl/.skill-registry.cache.json
+.atl/
 e2e/ansi.raw
 .codegraph/
