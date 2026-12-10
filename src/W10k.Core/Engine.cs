@@ -199,23 +199,37 @@ public sealed class Engine : IDisposable
         catch { return "n/a"; }
     }
 
+    private static MethodInfo? _invokePrompt;
+
+    private static MethodInfo? FindInvokePrompt()
+    {
+        if (_invokePrompt is not null) return _invokePrompt;
+        foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
+        {
+            var type = asm.GetType("Microsoft.PowerShell.PSConsoleReadLine", throwOnError: false);
+            if (type is null) continue;
+            foreach (var m in type.GetMethods(BindingFlags.Public | BindingFlags.Static))
+            {
+                // Real signature is InvokePrompt(Nullable<ConsoleKeyInfo>, object); match by
+                // name and arity so a signature change cannot silently disable redraw.
+                if (m.Name == "InvokePrompt" && m.GetParameters().Length == 2)
+                {
+                    _invokePrompt = m;
+                    return m;
+                }
+            }
+        }
+        return null;
+    }
+
     private static void TryRedraw()
     {
+        if (Console.IsOutputRedirected) return; // headless: no console to redraw
         string before = Cursor();
         try
         {
-            Type? type = null;
-            foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
-            {
-                type = asm.GetType("Microsoft.PowerShell.PSConsoleReadLine", throwOnError: false);
-                if (type is not null) break;
-            }
-            if (type is null) { Trace("redraw skipped: no PSReadLine"); return; }
-
-            var method = type.GetMethod("InvokePrompt", BindingFlags.Public | BindingFlags.Static,
-                binder: null, types: new[] { typeof(int?), typeof(object) }, modifiers: null);
-            if (method is null) { Trace("redraw skipped: no InvokePrompt"); return; }
-
+            var method = FindInvokePrompt();
+            if (method is null) { Trace("redraw skipped: InvokePrompt not found"); return; }
             method.Invoke(null, new object?[] { null, null });
             Trace("redraw " + before + " -> " + Cursor() + " ok");
         }
