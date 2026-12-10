@@ -199,6 +199,9 @@ public sealed class Engine : IDisposable
         catch { return "n/a"; }
     }
 
+    /// <summary>True when the runtime exposes a usable InvokePrompt (headless diagnostic).</summary>
+    public static bool CanRedraw => FindInvokePrompt() is not null;
+
     private static MethodInfo? _invokePrompt;
 
     private static MethodInfo? FindInvokePrompt()

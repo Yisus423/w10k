@@ -6,3 +6,4 @@ BenchmarkDotNet.Artifacts/
 bin/gitstatusd/
 artifacts/
 out/
+.atl/.skill-registry.cache.json
