@@ -4,7 +4,7 @@ using W10k.Git;
 namespace W10k;
 
 /// <summary>
-/// Spike renderer: async-safe snapshot of git status + a p10k-style two-line prompt.
+/// Spike renderer: async-safe snapshot of git status + a p10k-style prompt.
 /// The Git snapshot is a plain reference assignment, which is atomic on .NET,
 /// so the background writer and the prompt thread never need a lock.
 /// </summary>
@@ -22,16 +22,17 @@ public static class PromptEngine
     /// <summary>Visible width of the rendered first line (for width/redraw diagnostics).</summary>
     public static int LastLine1Visible { get; private set; }
 
+    /// <summary>Number of physical lines in the last render.</summary>
+    public static int LastLineCount { get; private set; }
+
     public static string Render(bool success)
     {
         var sb = new StringBuilder(256);
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var cwd = Environment.CurrentDirectory;
 
-        // Left: directory
         sb.Append(Ansi.Fg(0x5f, 0xaf, 0xff)).Append(ShortenPath(home, cwd)).Append(Ansi.Reset);
 
-        // Left: git
         var git = Git;
         if (git is { HasRepo: true })
         {
@@ -42,13 +43,11 @@ public static class PromptEngine
             AppendDirty(sb, git);
         }
 
-        // Left: duration
         long threshold = 2000;
         if (long.TryParse(Environment.GetEnvironmentVariable("W10K_SPIKE_DURATION"), out long d)) LastDurationMs = d;
         if (LastDurationMs >= threshold)
             sb.Append(Ansi.Fg(0xff, 0xd7, 0x87)).Append(" (").Append(LastDurationMs).Append("ms)").Append(Ansi.Reset);
 
-        // Optional right prompt, padded with spaces to the console width.
         if (Environment.GetEnvironmentVariable("W10K_SPIKE_RIGHT") == "1")
         {
             string right = git is { HasRepo: true }
@@ -62,14 +61,23 @@ public static class PromptEngine
             if (pad > 0) sb.Append(' ', pad).Append(right);
         }
 
-        LastLine1Visible = Ansi.VisibleLength(sb.ToString());
-
-        // Line 2: prompt sign (ASCII fallback for consoles without the glyph in their code page)
         string sign = Environment.GetEnvironmentVariable("W10K_SPIKE_ASCII") == "1" ? "> " : "❯ ";
-        sb.Append('\n');
-        sb.Append(Ansi.Fg(success ? (byte)0x5f : (byte)0xe0, success ? (byte)0xd7 : (byte)0x5f, success ? (byte)0x87 : (byte)0x5f))
-          .Append(sign)
-          .Append(Ansi.Reset);
+        string signColor = Ansi.Fg(
+            success ? (byte)0x5f : (byte)0xe0,
+            success ? (byte)0xd7 : (byte)0x5f,
+            success ? (byte)0x87 : (byte)0x5f);
+
+        if (Environment.GetEnvironmentVariable("W10K_SPIKE_SINGLE") == "1")
+        {
+            sb.Append(' ').Append(signColor).Append(sign).Append(Ansi.Reset);
+            LastLine1Visible = Ansi.VisibleLength(sb.ToString());
+            LastLineCount = 1;
+            return sb.ToString();
+        }
+
+        LastLine1Visible = Ansi.VisibleLength(sb.ToString());
+        sb.Append('\n').Append(signColor).Append(sign).Append(Ansi.Reset);
+        LastLineCount = 2;
         return sb.ToString();
     }
 

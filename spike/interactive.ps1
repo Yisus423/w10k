@@ -1,8 +1,8 @@
 #requires -Version 7.4
-# Run in Windows Terminal:  pwsh -NoExit -File spike\interactive.ps1        (powerline glyph)
-#                    or:    pwsh -NoExit -File spike\interactive.ps1 -Ascii (pure ASCII)
-# Installs the spike prompt, then redraws it asynchronously and records, in
-# $env:TEMP\w10k-spike-interactive.log, whether the redraw kept the cursor sane.
+# One run, two phases:
+#   A) ONE-LINE prompt  -> async redraw at 400ms
+#   B) TWO-LINE prompt  -> async redraw 400ms after switching
+# Type a few chars immediately and do NOT press Enter until told.
 param([switch]$Ascii)
 
 $ErrorActionPreference = 'Stop'
@@ -12,8 +12,7 @@ if (-not (Test-Path $dll)) { dotnet build (Join-Path $root 'src/W10k.Core') -c R
 Add-Type -Path $dll
 Import-Module PSReadLine
 
-$utf8 = [System.Text.UTF8Encoding]::new($false)
-try { [Console]::OutputEncoding = $utf8 } catch { }
+try { [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false) } catch { }
 $env:W10K_SPIKE_ASCII = if ($Ascii) { '1' } else { '0' }
 
 $log = Join-Path $env:TEMP 'w10k-spike-interactive.log'
@@ -25,14 +24,13 @@ function Write-Log([string]$s) { Add-Content -Path $log -Value $s }
 function global:prompt { [W10k.PromptEngine]::Render($?) }
 
 $null = [W10k.PromptEngine]::Render($true)
-
-Write-Log ("time            : " + (Get-Date -Format o))
-Write-Log ("pwsh            : " + $PSVersionTable.PSVersion)
-Write-Log ("interactive     : " + (-not [Console]::IsOutputRedirected))
-Write-Log ("console-cp      : " + [Console]::OutputEncoding.CodePage + " (" + [Console]::OutputEncoding.WebName + ")")
-Write-Log ("window-width    : " + [Console]::WindowWidth)
-Write-Log ("ascii-mode      : " + $Ascii)
-Write-Log ("expected-line1  : " + [W10k.PromptEngine]::LastLine1Visible)
+Write-Log ("time           : " + (Get-Date -Format o))
+Write-Log ("pwsh           : " + $PSVersionTable.PSVersion)
+Write-Log ("interactive    : " + (-not [Console]::IsOutputRedirected))
+Write-Log ("console-cp     : " + [Console]::OutputEncoding.CodePage)
+Write-Log ("window-width   : " + [Console]::WindowWidth)
+Write-Log ("ascii-mode     : " + $Ascii)
+Write-Log ("start-cwd      : " + (Get-Location).Path)
 
 $canned =
   '1' + [char]31 + '1' + [char]31 + (Get-Location).Path + [char]31 + 'deadbeef' + [char]31 + 'main' +
@@ -42,54 +40,33 @@ $canned =
   [char]31 + '0' + [char]31 + '1' + [char]31 + '1' + [char]31 + 'origin' + [char]31 + 'https://example/x' +
   [char]31 + '0' + [char]31 + '0' + [char]31 + '0' + [char]31 + '0' + [char]31 + 'UTF-8' + [char]31 + 'spike' + [char]30
 
-function Start-Update([string]$name, [int]$delayMs, [int]$times, [int]$gapMs) {
-  Start-ThreadJob -ArgumentList $log, $canned, $name, $delayMs, $times, $gapMs -ScriptBlock {
-    param($log, $raw, $name, $delayMs, $times, $gapMs)
+function Start-Update([string]$name, [int]$delayMs, [string]$single) {
+  Start-ThreadJob -ArgumentList $log, $canned, $name, $delayMs, $single -ScriptBlock {
+    param($log, $raw, $name, $delayMs, $single)
     Import-Module PSReadLine
+    [Environment]::SetEnvironmentVariable('W10K_SPIKE_SINGLE', $single, 'Process')
     Start-Sleep -Milliseconds $delayMs
-    for ($i = 0; $i -lt $times; $i++) {
-      [W10k.PromptEngine]::Git = [W10k.Git.GitStatusProtocol]::Parse($raw)
-      $before = "$([Console]::CursorLeft),$([Console]::CursorTop)"
-      try {
-        [Microsoft.PowerShell.PSConsoleReadLine]::InvokePrompt($null, $null)
-        $after = "$([Console]::CursorLeft),$([Console]::CursorTop)"
-        Add-Content $log ("{0}#{1}:OK cursor {2} -> {3}" -f $name, $i, $before, $after)
-      } catch {
-        Add-Content $log ("{0}#{1}:FAIL {2} :: {3}" -f $name, $i, $_.Exception.GetType().Name, $_.Exception.Message)
-      }
-      Start-Sleep -Milliseconds $gapMs
-    }
-  } | Out-Null
-}
-
-function Start-Event([int]$delayMs) {
-  $timer = [System.Timers.Timer]::new($delayMs)
-  $timer.AutoReset = $false
-  Register-ObjectEvent -InputObject $timer -EventName Elapsed -MessageData $canned -Action {
-    $raw = $Event.MessageData
     [W10k.PromptEngine]::Git = [W10k.Git.GitStatusProtocol]::Parse($raw)
+    $before = "$([Console]::CursorLeft),$([Console]::CursorTop)"
     try {
       [Microsoft.PowerShell.PSConsoleReadLine]::InvokePrompt($null, $null)
-      Add-Content $log 'event:OK'
+      $after = "$([Console]::CursorLeft),$([Console]::CursorTop)"
+      Add-Content $log ("{0}:OK cursor {1} -> {2} (lines={3}, line1width={4})" -f $name, $before, $after, [W10k.PromptEngine]::LastLineCount, [W10k.PromptEngine]::LastLine1Visible)
     } catch {
-      Add-Content $log ('event:FAIL ' + $_.Exception.GetType().Name + ' :: ' + $_.Exception.Message)
+      Add-Content $log ("{0}:FAIL {1} :: {2}" -f $name, $_.Exception.GetType().Name, $_.Exception.Message)
     }
-    $EventSubscriber | Unregister-Event
   } | Out-Null
-  $timer.Start()
 }
 
 Write-Host ''
-Write-Host '  w10k spike prompt installed.' -ForegroundColor Cyan
-Write-Host '  1) type:  abcdefghij' -ForegroundColor Gray
-Write-Host '  2) wait ~1.5s (the git segment should appear without moving your cursor)' -ForegroundColor Gray
-Write-Host '  3) press Left/Right/Home/End/Backspace a few times' -ForegroundColor Gray
-Write-Host '  4) then press Enter twice' -ForegroundColor Gray
+Write-Host '  Type "abcde" NOW and then just wait ~4 seconds. Do not press Enter.' -ForegroundColor Cyan
+Write-Host '  Phase A = one-line prompt, Phase B = two-line prompt.' -ForegroundColor Gray
 Write-Host ''
-Write-Host '  Firing: single(300ms), burst(5x every 150ms), event(500ms)' -ForegroundColor Gray
+[Environment]::SetEnvironmentVariable('W10K_SPIKE_SINGLE', '1', 'Process')
+Start-Update 'A-single' 1200 '1'
+Start-Update 'B-two'    3200 '0'
+Start-Sleep -Milliseconds 4200
+Write-Host ''
+Write-Host '  Now press Enter to finish, then send the log.' -ForegroundColor Yellow
 Write-Host "  Log: $log" -ForegroundColor Yellow
 Write-Host ''
-
-Start-Update 'single' 300 1 0
-Start-Update 'burst'  400 5 150
-Start-Event 500
