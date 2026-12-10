@@ -94,6 +94,21 @@ public class ConfigTests
     }
 
     [Fact]
+    public void RenderTransient_IsJustTheSign()
+    {
+        var cache = Path.Combine(Path.GetTempPath(), "w10k-tr-" + Guid.NewGuid().ToString("N") + ".json");
+        var eng = new Engine("unused-root", store: new StatusCacheStore(cache), config: new W10kConfig());
+        try
+        {
+            string s = eng.RenderTransient();
+            Assert.Contains("\u276f ", s);
+            Assert.DoesNotContain("demo", s);
+            Assert.DoesNotContain("main", s);
+        }
+        finally { eng.Dispose(); if (File.Exists(cache)) File.Delete(cache); }
+    }
+
+    [Fact]
     public void RightPrompt_RendersDurationExactlyOnce()
     {
         string cache = Path.Combine(Path.GetTempPath(), "w10k-rp-" + Guid.NewGuid().ToString("N") + ".json");

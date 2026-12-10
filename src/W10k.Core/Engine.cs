@@ -176,6 +176,14 @@ public sealed class Engine : IDisposable
         return Compose(ctx);
     }
 
+    /// <summary>Minimal prompt used to collapse the previous command line (S5 transient prompt).</summary>
+    public string RenderTransient()
+    {
+        string sign = Ascii ? "> " : "\u276f ";
+        var c = _style.OkFg;
+        return Ansi.Fg(c.R, c.G, c.B) + sign + Ansi.Reset;
+    }
+
     /// <summary>Left prompt plus an optional right-aligned segment (S8 right prompt).</summary>
     private string Compose(PromptContext ctx)
     {

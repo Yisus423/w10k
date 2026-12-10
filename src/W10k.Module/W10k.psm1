@@ -14,10 +14,41 @@ $script:engine = [W10k.Engine]::Start($PSScriptRoot)
 $script:config = [W10k.W10kConfig]::Load()
 $script:engine.ApplyConfig($script:config)
 
+# S5 transient prompt: an Enter key handler re-invokes the prompt with the global flag set,
+# so the line collapses to just the sign before the command output is printed. Unlike a
+# background thread, a PSReadLine key handler runs with a runspace, so InvokePrompt() calls
+# our prompt instead of rendering the startup-default "PS>".
+$script:w10kTransientInstalled = $false
+
+function script:Enable-W10kTransient([bool] $Enabled) {
+    if (-not (Get-Command Set-PSReadLineKeyHandler -ErrorAction SilentlyContinue)) { return }
+    if ($Enabled) {
+        Set-PSReadLineKeyHandler -Key Enter -ScriptBlock {
+            $line = $null; $cursor = $null
+            [Microsoft.PowerShell.PSConsoleReadLine]::GetBufferState([ref]$line, [ref]$cursor)
+            if ($line.Trim().Length -gt 0) {
+                $global:__w10kTransient = $true
+                try { [Microsoft.PowerShell.PSConsoleReadLine]::InvokePrompt() }
+                finally { $global:__w10kTransient = $false }
+            }
+            [Microsoft.PowerShell.PSConsoleReadLine]::AcceptLine()
+        }
+        $script:w10kTransientInstalled = $true
+    }
+    elseif ($script:w10kTransientInstalled) {
+        # Only undo our own handler; never clobber a user binding when transient was off at import.
+        Set-PSReadLineKeyHandler -Key Enter -Function AcceptLine
+        $script:w10kTransientInstalled = $false
+    }
+}
+
 # PowerShell's location is the source of truth; Environment.CurrentDirectory can diverge.
 function global:prompt {
+    if ($global:__w10kTransient) { return $script:engine.RenderTransient() }
     $script:engine.Render($?, $PWD.ProviderPath)
 }
+
+try { Enable-W10kTransient ([bool]$script:config.TransientPrompt) } catch { }
 
 function script:Invoke-W10kConfigure {
     if ([Console]::IsInputRedirected) {
@@ -55,12 +86,18 @@ function script:Invoke-W10kConfigure {
             'l' { $cfg.TwoLine = -not $cfg.TwoLine }
             't' { $cfg.TransientPrompt = -not $cfg.TransientPrompt }
             'r' { $cfg.RightPrompt = -not $cfg.RightPrompt }
-            'q' { $cfg.Save(); $script:config = $cfg; $saved = $true }
+            'q' {
+                $cfg.Save()
+                $script:config = $cfg
+                Enable-W10kTransient ([bool]$cfg.TransientPrompt)
+                $saved = $true
+            }
         }
 
         if ($saved) { break }
         if ($key.Key -eq [ConsoleKey]::Escape) {
             $script:engine.ApplyConfig($script:config)
+            Enable-W10kTransient ([bool]$script:config.TransientPrompt)
             break
         }
     }
