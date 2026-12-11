@@ -45,6 +45,8 @@ function script:Enable-W10kTransient([bool] $Enabled) {
 # PowerShell's location is the source of truth; Environment.CurrentDirectory can diverge.
 function global:prompt {
     if ($global:__w10kTransient) { return $script:engine.RenderTransient() }
+    # Non-filesystem providers (Env:, Function:, Registry:) have no git; ProviderPath is stale/empty.
+    if ($PWD.Provider.Name -ne 'FileSystem') { return $script:engine.RenderConsole($PWD.Path) }
     $script:engine.Render($?, $PWD.ProviderPath)
 }
 
@@ -58,6 +60,7 @@ w10k - fast native prompt for PowerShell 7.4+
 Usage:
   w10k                 show this help
   w10k status          show current settings
+  w10k version         show the module version
   w10k configure       open the interactive configurator
   w10k configure -h    configure help
 
@@ -247,7 +250,11 @@ function global:w10k {
     }
 
     switch ($Command.ToLowerInvariant()) {
+        'version' {
+            'w10k {0}' -f $ExecutionContext.SessionState.Module.Version
+        }
         'status' {
+            'version     : {0}' -f $ExecutionContext.SessionState.Module.Version
             'preset      : {0}' -f $script:config.Preset
             'separator   : {0}' -f $script:config.Separator
             'two-line    : {0}' -f $script:config.TwoLine

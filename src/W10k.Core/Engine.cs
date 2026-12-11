@@ -184,6 +184,16 @@ public sealed class Engine : IDisposable
         return Ansi.Fg(c.R, c.G, c.B) + sign + Ansi.Reset;
     }
 
+    /// <summary>Prompt for a non-filesystem provider: show the provider path, no git (S7).</summary>
+    public string RenderConsole(string displayPath)
+    {
+        var d = _style.DirFg;
+        var s = _style.OkFg;
+        string sign = Ascii ? "> " : "\u276f ";
+        return Ansi.Fg(d.R, d.G, d.B) + displayPath + Ansi.Reset
+             + " " + Ansi.Fg(s.R, s.G, s.B) + sign + Ansi.Reset;
+    }
+
     /// <summary>Left prompt plus an optional right-aligned segment (S8 right prompt).</summary>
     private string Compose(PromptContext ctx, int? width = null, string? suffix = null)
     {
@@ -205,7 +215,8 @@ public sealed class Engine : IDisposable
                 int leftLen = Ansi.VisibleLength(sb.ToString());
                 int rightLen = Ansi.VisibleLength(right);
                 int pad = (width ?? SafeWidth()) - leftLen - rightLen;
-                sb.Append(pad > 0 ? new string(' ', pad) : "  ").Append(right);
+                // A narrow terminal cannot fit the right prompt; dropping it beats wrapping.
+                if (pad > 0) sb.Append(new string(' ', pad)).Append(right);
             }
         }
         return sb.ToString();

@@ -94,6 +94,34 @@ public class ConfigTests
     }
 
     [Fact]
+    public void RenderConsole_ShowsProviderPath()
+    {
+        var cache = Path.Combine(Path.GetTempPath(), "w10k-rc-" + Guid.NewGuid().ToString("N") + ".json");
+        var eng = new Engine("unused-root", store: new StatusCacheStore(cache), config: new W10kConfig());
+        try
+        {
+            string s = eng.RenderConsole("Env:");
+            Assert.Contains("Env:", s);
+            Assert.DoesNotContain("unused-root", s);
+        }
+        finally { eng.Dispose(); if (File.Exists(cache)) File.Delete(cache); }
+    }
+
+    [Fact]
+    public void RenderPreview_HidesRightPromptWhenTooNarrow()
+    {
+        string cache = Path.Combine(Path.GetTempPath(), "w10k-nr-" + Guid.NewGuid().ToString("N") + ".json");
+        var cfg = new W10kConfig { RightPrompt = true, DurationThresholdMs = 1000 };
+        var eng = new Engine("unused-root", store: new StatusCacheStore(cache), config: cfg);
+        try
+        {
+            string s = eng.RenderPreview(20);
+            Assert.DoesNotContain("3200ms", s);
+        }
+        finally { eng.Dispose(); if (File.Exists(cache)) File.Delete(cache); }
+    }
+
+    [Fact]
     public void RenderPreview_CommandAfterSign_RightPromptAtEdge()
     {
         string cache = Path.Combine(Path.GetTempPath(), "w10k-pc-" + Guid.NewGuid().ToString("N") + ".json");
@@ -153,7 +181,8 @@ public class ConfigTests
         var eng = new Engine("unused-root", store: new StatusCacheStore(cache), config: cfg);
         try
         {
-            string s = eng.RenderPreview();
+            // The right prompt only exists when there is room for it.
+            string s = eng.RenderPreview(80);
             Assert.Contains("3200ms", s);
             int count = s.Split("3200ms").Length - 1;
             Assert.Equal(1, count);
