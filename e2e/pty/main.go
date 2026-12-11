@@ -12,33 +12,31 @@ import (
 	"github.com/charmbracelet/x/xpty"
 )
 
-func dump(emu *cvt.SafeEmulator, label string, cols int) {
+func dump(emu *cvt.SafeEmulator, label string) {
 	fmt.Printf("\n===== %s =====\n", label)
-	bad := 0
 	for _, l := range strings.Split(emu.String(), "\n") {
 		t := strings.TrimRight(l, "\r ")
-		if t == "" { continue }
-		vis := len([]rune(strings.ReplaceAll(t, "\t", "    ")))
-		flag := ""
-		if vis > cols { flag = "  <== OVERFLOW"; bad++ }
-		if strings.Contains(t, "?") && !strings.Contains(t, "What") { /* inspect below */ }
-		fmt.Printf("| %s%s\n", t, flag)
+		if t != "" { fmt.Printf("| %s\n", t) }
 	}
-	_ = bad
+}
+
+func send(emu *cvt.SafeEmulator, s string, ms int) {
+	emu.SendText(s)
+	time.Sleep(time.Duration(ms) * time.Millisecond)
 }
 
 func main() {
 	root := `C:\Users\jesus\proyectos\w10k`
-	cfg := os.Getenv("TEMP") + `\w10k-final-cfg.json`
+	cfg := os.Getenv("TEMP") + `\w10k-wiz2-cfg.json`
 	_ = os.Remove(cfg)
-	cols, rows := 150, 24
+	cols, rows := 150, 26
 	p, _ := xpty.NewPty(cols, rows)
 	defer p.Close()
 	cmd := exec.Command("pwsh", "-NoLogo", "-NoExit", "-NoProfile", "-File",
-		root+`\spike\run-module.ps1`, "-ModuleDir", root+`\out\W10k-test`)
+		root+`\spike\run-module.ps1`, "-ModuleDir", root+`\out\W10k-o2`)
 	cmd.Dir = root
 	cmd.Env = append(os.Environ(), "TERM=xterm-256color", "W10K_CONFIG_PATH="+cfg,
-		"W10K_CACHE_PATH="+os.Getenv("TEMP")+`\w10k-final-cache.json`)
+		"W10K_CACHE_PATH="+os.Getenv("TEMP")+`\w10k-wiz2-cache.json`)
 	if err := p.Start(cmd); err != nil { panic(err) }
 	emu := cvt.NewSafeEmulator(cols, rows)
 	defer emu.Close()
@@ -46,24 +44,23 @@ func main() {
 	go io.Copy(emu, p)
 	time.Sleep(4000 * time.Millisecond)
 
-	emu.SendText("w10k configure\r")
-	time.Sleep(1200 * time.Millisecond)
-	emu.SendText("5"); time.Sleep(250 * time.Millisecond)
-	emu.SendText("\r"); time.Sleep(600 * time.Millisecond)
-	dump(emu, "Lean + right ON (fixed)", cols)
-
-	emu.SendText("1"); time.Sleep(200 * time.Millisecond)
-	emu.SendText("\x1b[C"); time.Sleep(250 * time.Millisecond)
-	emu.SendText("\x1b[C"); time.Sleep(600 * time.Millisecond)
-	dump(emu, "Rainbow + right ON", cols)
-
-	emu.SendText("3"); time.Sleep(200 * time.Millisecond)
-	emu.SendText("\r"); time.Sleep(600 * time.Millisecond)
-	dump(emu, "Rainbow + two-line", cols)
-
-	emu.SendText("\x1b"); time.Sleep(700 * time.Millisecond)
-	emu.SendText("echo ok\r"); time.Sleep(1100 * time.Millisecond)
-	dump(emu, "real prompt (must not be PS>)", cols)
-
-	emu.SendText("exit\r"); time.Sleep(300 * time.Millisecond)
+	send(emu, "w10k configure\r", 1300)
+	dump(emu, "Q1 glyph test")
+	send(emu, "\r", 700)      // Q1 recommended
+	dump(emu, "Q2 style")
+	send(emu, "3", 800)       // Rainbow
+	dump(emu, "Q3 height")
+	send(emu, "\r", 600)      // one line
+	dump(emu, "Q4 transient")
+	send(emu, "2", 600)       // transient yes
+	dump(emu, "Q5 right prompt")
+	send(emu, "2", 800)       // right yes
+	dump(emu, "Q6 save")
+	send(emu, "\r", 1100)     // save
+	dump(emu, "after save")
+	send(emu, "Get-Content $env:W10K_CONFIG_PATH -Raw\r", 900)
+	dump(emu, "saved json")
+	send(emu, "echo hi\r", 1300)
+	dump(emu, "real prompt")
+	send(emu, "exit\r", 400)
 }

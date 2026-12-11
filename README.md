@@ -26,7 +26,7 @@ possible) a Nerd Font, builds the module, and copies it to
 ## Configure
 
 ```pwsh
-w10k configure   # live preview; keys 1-4 presets, s separator, l two-line, t transient, r right prompt
+w10k configure   # wizard: glyph test, style, height, transient, right prompt
 w10k status      # current settings and cache size
 ```
 

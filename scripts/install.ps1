@@ -13,6 +13,10 @@
 #>
 [CmdletBinding()]
 param(
+    # Show this help and exit.
+    [Alias('h', '?')]
+    [switch] $Help,
+
     # Already-built module directory (contains W10k.psd1). Built to a temp dir when omitted.
     [string] $ModuleSource,
 
@@ -27,6 +31,22 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+
+if ($Help) {
+@'
+install.ps1 - install W10k for the current user
+
+Usage:
+  ./scripts/install.ps1 [-AddToProfile] [-Force] [-ModuleSource <dir>] [-Destination <dir>] [-Help]
+
+  -AddToProfile   append Import-Module W10k to $PROFILE.CurrentUserAllHosts
+  -Force          reinstall over an existing version
+  -ModuleSource   use an already-built module folder instead of building
+  -Destination    parent module directory (default: <Documents>\PowerShell\Modules)
+  -Help, -h       show this help
+'@
+    return
+}
 
 function Write-Step([string] $Message) { Write-Host "==> $Message" -ForegroundColor Cyan }
 function Write-Ok([string] $Message) { Write-Host "    ok: $Message" -ForegroundColor Green }
@@ -53,19 +73,22 @@ if ($IsWindows) {
 }
 
 Write-Step 'Checking for a Nerd Font'
-$fontKeys = @(
-    'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts',
-    'HKCU:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts'
-)
-$fontNames = foreach ($key in $fontKeys) {
-    if (Test-Path $key) { (Get-ItemProperty $key).PSObject.Properties.Name }
-}
-if ($fontNames -match 'Nerd') {
-    $match = ($fontNames | Where-Object { $_ -match 'Nerd' } | Select-Object -First 1)
-    Write-Ok "found: $match"
+# The installed family name is authoritative: "JetBrainsMono Nerd Font" is the file name,
+# while the family is "JetBrainsMono NF". Windows Terminal matches on the family, so a
+# face of "JetBrainsMono Nerd Font" silently falls back to a font without powerline glyphs.
+$nerdFamilies = @()
+try {
+    Add-Type -AssemblyName System.Drawing -ErrorAction Stop
+    $nerdFamilies = (New-Object System.Drawing.Text.InstalledFontCollection).Families |
+        Where-Object { $_.Name -match 'Nerd|\bNF\b' } | Select-Object -ExpandProperty Name
+} catch { }
+if ($nerdFamilies.Count -gt 0) {
+    Write-Ok ("installed families: " + ($nerdFamilies -join ', '))
+    Write-Warn ("set Windows Terminal font.face to the exact family: '{0}'" -f $nerdFamilies[0])
+    Write-Host '        Settings > Profiles > Defaults > Appearance > Font face' -ForegroundColor DarkGray
+    Write-Host '        (or profiles.defaults.font.face in settings.json)' -ForegroundColor DarkGray
 } else {
-    Write-Warn 'no Nerd Font detected. Install one (e.g. JetBrainsMono Nerd Font),'
-    Write-Warn 'or run "w10k configure" and toggle the separator to ASCII.'
+    Write-Warn 'no Nerd Font detected. Install one, or run "w10k configure" and choose ASCII.'
 }
 
 $cleanup = $null

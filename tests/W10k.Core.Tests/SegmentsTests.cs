@@ -51,6 +51,25 @@ public class SegmentsTests
     }
 
     [Fact]
+    public void Git_Powerline_PutsEveryPieceInABlock()
+    {
+        var ctx = new PromptContext
+        {
+            Cwd = @"C:\repo",
+            Style = PromptStyle.ForPreset(PromptPreset.Rainbow, PromptSeparator.Nerd),
+            Git = new GitStatusResponse { HasRepo = true, LocalBranch = "main", NumStaged = 2, NumUnstaged = 3 }
+        };
+        string s = new GitSegment().Render(ctx)!;
+        string plain = Plain(s);
+        Assert.Contains("main", plain);
+        Assert.Contains("+2", plain);
+        Assert.Contains("!3", plain);
+        Assert.True(Regex.Matches(s, "\x1b\\[48;").Count >= 3, "branch and both counters need a background");
+        // branchColor is also the dirty color; the branch must not be drawn in the same color as its bg.
+        Assert.DoesNotContain("\x1b[48;2;255;175;0m\x1b[38;2;255;175;0m", s);
+    }
+
+    [Fact]
     public void Git_NoRepo_RendersNothing()
     {
         var ctx = new PromptContext { Cwd = @"C:\x", Git = new GitStatusResponse { HasRepo = false } };
