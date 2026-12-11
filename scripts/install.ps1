@@ -62,11 +62,46 @@ function Write-Step([string] $Message) { Write-Host "==> $Message" -ForegroundCo
 function Write-Ok([string] $Message) { Write-Host "    ok: $Message" -ForegroundColor Green }
 function Write-Warn([string] $Message) { Write-Host "    warn: $Message" -ForegroundColor Yellow }
 
+# A shell started with -NoProfile never reads $PROFILE; a Windows Terminal profile often
+# dot-sources its own file. The startup file that defines prompt is the one to edit.
+function Get-W10kStartupFiles {
+    $files = @(
+        [pscustomobject]@{ Path = $PROFILE.CurrentUserAllHosts; Kind = 'profile' }
+        [pscustomobject]@{ Path = $PROFILE.CurrentUserCurrentHost; Kind = 'profile' }
+    )
+    $settings = Join-Path $env:LOCALAPPDATA 'Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState\settings.json'
+    if (Test-Path -LiteralPath $settings) {
+        $json = $null
+        try { $json = Get-Content -LiteralPath $settings -Raw | ConvertFrom-Json } catch { }
+        if ($json) {
+            foreach ($p in @($json.profiles.list)) {
+                if (-not $p) { continue }
+                $cmd = ''
+                try { $cmd = [string]$p.commandline } catch { }
+                if (-not $cmd) { continue }
+                foreach ($match in [regex]::Matches($cmd, '[^\s"'']+\.ps1')) {
+                    $path = $match.Value
+                    $path = $path -replace '(?i)^~', $HOME
+                    $path = $path -replace '(?i)^\$home', $HOME
+                    $path = $path -replace '(?i)^\$env:userprofile', $HOME
+                    $path = [Environment]::ExpandEnvironmentVariables($path)
+                    $path = $path.Trim('"', "'")
+                    if ($path -and -not $path.Contains('$')) {
+                        $files += [pscustomobject]@{ Path = $path; Kind = 'terminal' }
+                    }
+                }
+            }
+        }
+    }
+    return $files | Where-Object { -not [string]::IsNullOrWhiteSpace($_.Path) } | Sort-Object Path, Kind -Unique
+}
+
 function Add-W10kProfileImport([string] $Path) {
     $dir = Split-Path -Parent $Path
     if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
     if (-not (Test-Path -LiteralPath $Path)) { New-Item -ItemType File -Force -Path $Path | Out-Null }
-    Add-Content -LiteralPath $Path -Value "`n# w10k prompt`nImport-Module W10k -ErrorAction SilentlyContinue"
+    $nl = [Environment]::NewLine
+    Add-Content -LiteralPath $Path -Value ($nl + '# w10k prompt' + $nl + 'Import-Module W10k -ErrorAction SilentlyContinue')
 }
 
 Write-Step 'Checking PowerShell version'
@@ -113,11 +148,47 @@ try {
     Write-Step "Installing W10k $version"
     if ((Test-Path $target) -and -not $Force) {
         Write-Warn "already present at $target (use -Force to reinstall)"
-    } else {
-        if (Test-Path $target) { Remove-Item -Recurse -Force $target }
-        New-Item -ItemType Directory -Force -Path $target | Out-Null
-        Copy-Item -Recurse -Force (Join-Path $ModuleSource '*') $target
-        Write-Ok "copied to $target"
+    }
+    else {
+        # A running shell keeps W10k.Core.dll and gitstatusd.exe open, so a plain replace fails.
+        # When that happens each file is copied on its own; an in-use file is skipped only when the
+        # installed copy is byte-identical, otherwise the result would be a silent mix of versions.
+        $replaced = $true
+        try {
+            if (Test-Path $target) { Remove-Item -Recurse -Force $target -ErrorAction Stop }
+        }
+        catch { $replaced = $false }
+
+        if ($replaced) {
+            New-Item -ItemType Directory -Force -Path $target | Out-Null
+            Copy-Item -Recurse -Force (Join-Path $ModuleSource '*') $target
+            Write-Ok "copied to $target"
+        }
+        else {
+            # Relative paths from the caller would chop the wrong prefix off FullName.
+            $sourceRoot = (Resolve-Path -LiteralPath $ModuleSource).Path.TrimEnd('\', '/')
+            $skipped = @()
+            $blocked = @()
+            foreach ($item in Get-ChildItem -Recurse -File -LiteralPath $sourceRoot) {
+                $relative = $item.FullName.Substring($sourceRoot.Length).TrimStart('\', '/')
+                $destination = Join-Path $target $relative
+                $parent = Split-Path -Parent $destination
+                if ($parent -and -not (Test-Path $parent)) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
+                try {
+                    Copy-Item -LiteralPath $item.FullName -Destination $destination -Force -ErrorAction Stop
+                }
+                catch {
+                    $sourceHash = (Get-FileHash -LiteralPath $item.FullName -Algorithm SHA256).Hash
+                    $targetHash = if (Test-Path -LiteralPath $destination) { (Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash } else { '' }
+                    if ($targetHash -eq $sourceHash) { $skipped += $relative } else { $blocked += $relative }
+                }
+            }
+            if ($blocked.Count -gt 0) {
+                throw ("could not replace {0}. Close every PowerShell window (and any gitstatusd) and run the installer again." -f ($blocked -join ', '))
+            }
+            $note = if ($skipped.Count -gt 0) { " (already identical, in use: $($skipped -join ', '))" } else { '' }
+            Write-Ok "copied to $target$note"
+        }
     }
 
     $validated = Test-ModuleManifest (Join-Path $target 'W10k.psd1')
@@ -169,38 +240,50 @@ try {
         Write-Warn "font check skipped: $($_.Exception.Message)"
     }
 
-    Write-Step 'Checking the PowerShell profile'
-    $profilePath = $PROFILE.CurrentUserAllHosts
-    $imports = $false
-    $definesPrompt = $false
-    if (Test-Path -LiteralPath $profilePath) {
-        $text = Get-Content -LiteralPath $profilePath -Raw -ErrorAction SilentlyContinue
-        $imports = [bool]($text -match 'Import-Module\s+W10k')
-        $definesPrompt = [bool]($text -match 'function\s+prompt')
+    Write-Step 'Checking the PowerShell startup file'
+    $startups = @(Get-W10kStartupFiles | ForEach-Object {
+        $exists = Test-Path -LiteralPath $_.Path
+        $imports = $false
+        $definesPrompt = $false
+        if ($exists) {
+            $content = Get-Content -LiteralPath $_.Path -Raw -ErrorAction SilentlyContinue
+            $imports = [bool]($content -match 'Import-Module\s+W10k')
+            $definesPrompt = [bool]($content -match '(?m)^\s*function\s+(global:)?prompt\b')
+        }
+        [pscustomobject]@{ Path = $_.Path; Kind = $_.Kind; Exists = $exists; Imports = $imports; DefinesPrompt = $definesPrompt }
+    })
+    $importTarget = $startups | Where-Object { $_.Exists -and $_.DefinesPrompt } | Select-Object -First 1
+    if (-not $importTarget) { $importTarget = $startups | Where-Object { $_.Exists -and $_.Kind -eq 'terminal' } | Select-Object -First 1 }
+    if (-not $importTarget) { $importTarget = $startups | Where-Object { $_.Kind -eq 'profile' } | Select-Object -First 1 }
+
+    if (-not $importTarget) {
+        Write-Warn 'could not resolve a PowerShell startup file'
     }
-    if ($definesPrompt) {
-        Write-Warn "your profile defines its own 'prompt' function; the last definition wins."
-    }
-    if ($imports) {
-        Write-Ok "$profilePath already imports W10k"
+    elseif ($importTarget.Imports) {
+        Write-Ok "$($importTarget.Path) already imports W10k"
     }
     elseif ($NoProfileImport) {
-        Write-Warn "profile not changed (-NoProfileImport). Run 'w10k doctor -Fix' later."
+        Write-Warn "not changed (-NoProfileImport). Target would be: $($importTarget.Path)"
     }
     else {
+        if ($importTarget.Kind -eq 'terminal') {
+            Write-Warn "Windows Terminal runs -NoProfile and reads $($importTarget.Path)"
+            Write-Warn '$PROFILE is never loaded in that shell, so the import goes there instead.'
+        }
+        if ($importTarget.DefinesPrompt) {
+            Write-Warn 'that file defines its own prompt; the import is appended after it so W10k wins.'
+        }
         $answer = 'y'
         $ask = -not $AddToProfile -and -not [Console]::IsInputRedirected
-        if ($ask) { $answer = Read-Host "    add 'Import-Module W10k' to $profilePath? [Y/n]" }
+        if ($ask) { $answer = Read-Host "    add 'Import-Module W10k' to $($importTarget.Path)? [Y/n]" }
         if ($answer -eq '' -or $answer -match '^(y|yes|s|si|sí)$') {
-            Add-W10kProfileImport $profilePath
-            Write-Ok "added Import-Module W10k to $profilePath"
+            Add-W10kProfileImport $importTarget.Path
+            Write-Ok "added Import-Module W10k to $($importTarget.Path)"
         }
         else {
-            Write-Warn "profile not changed. Without the import the prompt never loads; run 'w10k doctor -Fix'."
+            Write-Warn "not changed. Without the import the prompt never loads; run 'w10k doctor -Fix'."
         }
     }
-
-    Write-Host ''
     Write-Host 'Done. Open a NEW shell (the old one still holds the previous DLL), then run:' -ForegroundColor Green
     Write-Host '    w10k doctor      # verifies profile, encoding, glyphs and fonts' -ForegroundColor DarkGray
     Write-Host '    w10k configure   # p10k-style wizard' -ForegroundColor DarkGray

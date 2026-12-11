@@ -381,20 +381,71 @@ function script:Write-W10kCheck {
     }
 }
 
-function script:Get-W10kProfileStatus {
-    $result = @()
-    foreach ($p in @($PROFILE.CurrentUserAllHosts, $PROFILE.CurrentUserCurrentHost)) {
-        if ([string]::IsNullOrWhiteSpace($p)) { continue }
-        $exists = Test-Path -LiteralPath $p
-        $imports = $false
-        if ($exists) {
-            try { $imports = [bool](Select-String -LiteralPath $p -Pattern 'Import-Module\s+W10k' -Quiet) } catch { }
+# A shell started with -NoProfile never reads $PROFILE; Windows Terminal profiles often
+# dot-source their own file instead. Every candidate is inspected, and the one that defines
+# the active prompt is the one that has to import W10k.
+function script:Get-W10kStartupFiles {
+    $files = @(
+        [pscustomobject]@{ Path = $PROFILE.CurrentUserAllHosts; Kind = 'profile' }
+        [pscustomobject]@{ Path = $PROFILE.CurrentUserCurrentHost; Kind = 'profile' }
+    )
+    $settings = Join-Path $env:LOCALAPPDATA 'Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState\settings.json'
+    if (Test-Path -LiteralPath $settings) {
+        $json = $null
+        try { $json = Get-Content -LiteralPath $settings -Raw | ConvertFrom-Json } catch { }
+        if ($json) {
+            foreach ($p in @($json.profiles.list)) {
+                if (-not $p) { continue }
+                $cmd = ''
+                try { $cmd = [string]$p.commandline } catch { }
+                if (-not $cmd) { continue }
+                foreach ($match in [regex]::Matches($cmd, '[^\s"'']+\.ps1')) {
+                    $path = $match.Value
+                    $path = $path -replace '(?i)^~', $HOME
+                    $path = $path -replace '(?i)^\$home', $HOME
+                    $path = $path -replace '(?i)^\$env:userprofile', $HOME
+                    $path = [Environment]::ExpandEnvironmentVariables($path)
+                    $path = $path.Trim('"', "'")
+                    if ($path -and -not $path.Contains('$')) {
+                        $files += [pscustomobject]@{ Path = $path; Kind = 'terminal' }
+                    }
+                }
+            }
         }
-        $result += [pscustomobject]@{ Path = $p; Exists = $exists; Imports = $imports }
     }
-    return $result
+    return $files | Where-Object { -not [string]::IsNullOrWhiteSpace($_.Path) } |
+        Sort-Object Path, Kind -Unique
 }
 
+function script:Get-W10kStartupStatus {
+    foreach ($f in (Get-W10kStartupFiles)) {
+        $exists = Test-Path -LiteralPath $f.Path
+        $imports = $false
+        $definesPrompt = $false
+        if ($exists) {
+            try {
+                $text = Get-Content -LiteralPath $f.Path -Raw
+                $imports = [bool]($text -match 'Import-Module\s+W10k')
+                $definesPrompt = [bool]($text -match '(?m)^\s*function\s+(global:)?prompt\b')
+            }
+            catch { }
+        }
+        [pscustomobject]@{
+            Path = $f.Path; Kind = $f.Kind; Exists = $exists
+            Imports = $imports; DefinesPrompt = $definesPrompt
+        }
+    }
+}
+
+function script:Add-W10kStartupImport([string] $Path) {
+    $dir = Split-Path -Parent $Path
+    if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+    if (-not (Test-Path -LiteralPath $Path)) { New-Item -ItemType File -Force -Path $Path | Out-Null }
+    # Appended last on purpose: the last definition of prompt wins, so W10k replaces the
+    # profile's own prompt instead of being replaced by it.
+    $nl = [Environment]::NewLine
+    Add-Content -LiteralPath $Path -Value ($nl + '# w10k prompt' + $nl + 'Import-Module W10k -ErrorAction SilentlyContinue')
+}
 function script:Get-W10kTerminalFonts {
     $settings = Join-Path $env:LOCALAPPDATA 'Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState\settings.json'
     if (-not (Test-Path -LiteralPath $settings)) { return @() }
@@ -427,18 +478,29 @@ function script:Invoke-W10kDoctor {
     Write-Host ''
     Write-W10kCheck 'module' ('W10k {0} at {1}' -f $version, $moduleBase) 'ok'
 
-    $profiles = @(Get-W10kProfileStatus)
-    $imported = @($profiles | Where-Object { $_.Imports }).Count -gt 0
+    $startups = @(Get-W10kStartupStatus)
+    # The file that writes the active prompt is the one that must import W10k.
+    $importTarget = $startups | Where-Object { $_.Exists -and $_.DefinesPrompt } | Select-Object -First 1
+    if (-not $importTarget) { $importTarget = $startups | Where-Object { $_.Exists -and $_.Kind -eq 'terminal' } | Select-Object -First 1 }
+    if (-not $importTarget) { $importTarget = $startups | Where-Object { $_.Kind -eq 'profile' } | Select-Object -First 1 }
+    $imported = [bool]($importTarget -and $importTarget.Imports)
+
     if ($imported) {
-        Write-W10kCheck 'profile' 'Import-Module W10k is in your PowerShell profile' 'ok'
+        Write-W10kCheck 'startup' ('imports W10k: ' + $importTarget.Path) 'ok'
     }
-    elseif ($profiles.Count -gt 0) {
-        Write-W10kCheck 'profile' ('not imported: ' + $profiles[0].Path) 'bad'
-        Write-Host '               W10k is installed but nothing loads it at startup.' -ForegroundColor DarkGray
+    elseif ($importTarget) {
+        Write-W10kCheck 'startup' ('does NOT import W10k: ' + $importTarget.Path) 'bad'
+        if ($importTarget.DefinesPrompt) {
+            Write-Host '               It defines its own prompt; the import goes after it so W10k wins.' -ForegroundColor DarkGray
+        }
+        if ($importTarget.Kind -eq 'terminal') {
+            Write-Host '               Windows Terminal starts this shell with -NoProfile and reads that file.' -ForegroundColor DarkGray
+            Write-Host '               $PROFILE is never loaded in that shell.' -ForegroundColor DarkGray
+        }
         Write-Host '               Fix with: w10k doctor -Fix' -ForegroundColor DarkGray
     }
     else {
-        Write-W10kCheck 'profile' 'no PowerShell profile path resolved' 'warn'
+        Write-W10kCheck 'startup' 'no PowerShell startup file resolved' 'warn'
     }
 
     $promptCmd = Get-Command prompt -CommandType Function -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -511,13 +573,9 @@ function script:Invoke-W10kDoctor {
     }
 
     $fixed = $false
-    if (-not $imported -and $profiles.Count -gt 0) {
-        $target = $profiles[0]
-        $dir = Split-Path -Parent $target.Path
-        if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
-        if (-not (Test-Path -LiteralPath $target.Path)) { New-Item -ItemType File -Force -Path $target.Path | Out-Null }
-        Add-Content -LiteralPath $target.Path -Value "`n# w10k prompt`nImport-Module W10k -ErrorAction SilentlyContinue"
-        Write-Host ("  fixed: added Import-Module W10k to {0}" -f $target.Path) -ForegroundColor Green
+    if (-not $imported -and $importTarget) {
+        Add-W10kStartupImport $importTarget.Path
+        Write-Host ("  fixed: added Import-Module W10k to {0}" -f $importTarget.Path) -ForegroundColor Green
         $fixed = $true
     }
     if ($enc -and -not $script:engine.CanRenderGlyphs($enc)) {

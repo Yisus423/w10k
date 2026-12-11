@@ -28,6 +28,10 @@ func send(emu *cvt.SafeEmulator, s string, ms int) {
 }
 
 func main() {
+	if os.Getenv("W10K_PTY_MODE") == "real" {
+		runReal()
+		return
+	}
 	root := `C:\Users\jesus\proyectos\w10k`
 	cfg := os.Getenv("TEMP") + `\w10k-wiz3-cfg.json`
 	_ = os.Remove(cfg)
@@ -76,4 +80,26 @@ func main() {
 	send(emu, "echo hi\r", 1400)
 	dump(emu, "real prompt")
 	send(emu, "exit\r", 400)
+}
+// runReal launches a shell exactly like the Windows Terminal profile: -NoProfile plus a
+// dot-sourced startup file. It verifies the prompt the user actually sees, not a dev import.
+func runReal() {
+	cols, rows := 150, 40
+	p, _ := xpty.NewPty(cols, rows)
+	defer p.Close()
+	cmd := exec.Command("pwsh", "-NoLogo", "-NoExit", "-NoProfile", "-Command", `. $HOME\.config\powershell\profile.ps1`)
+	cmd.Dir = `C:\Users\jesus\proyectos\w10k`
+	cmd.Env = append(os.Environ(), "TERM=xterm-256color")
+	if err := p.Start(cmd); err != nil {
+		panic(err)
+	}
+	emu := cvt.NewSafeEmulator(cols, rows)
+	defer emu.Close()
+	go io.Copy(p, emu)
+	go io.Copy(emu, p)
+	time.Sleep(7000 * time.Millisecond)
+	dump(emu, "startup prompt")
+	send(emu, "echo hi\r", 2500)
+	dump(emu, "after echo")
+	send(emu, "exit\r", 800)
 }

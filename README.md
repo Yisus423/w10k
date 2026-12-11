@@ -22,13 +22,19 @@ without a scripting language in the hot path.
 The installer checks PowerShell 7.4+, the CurrentUser ExecutionPolicy and the
 Nerd Font that Windows Terminal is actually configured with, builds the module,
 copies it to `<Documents>\PowerShell\Modules\W10k\<version>` and offers to add
-`Import-Module W10k` to your profile. Without that import the prompt never loads.
+`Import-Module W10k` to the file that actually starts your shell.
+
+That is not always `$PROFILE`. A Windows Terminal profile that runs
+`pwsh -NoProfile` and dot-sources its own file never loads `$PROFILE`, so the
+installer reads the terminal's profile command lines and edits the script that
+defines `prompt`, appending the import after it because the last definition
+wins.
 
 Then verify the machine:
 
 ```pwsh
-w10k doctor        # profile, prompt ownership, encoding, glyphs, fonts, gitstatusd
-w10k doctor -Fix   # add the missing profile import and set UTF-8 output
+w10k doctor        # startup file, prompt ownership, encoding, glyphs, fonts, gitstatusd
+w10k doctor -Fix   # add the missing startup import and set UTF-8 output
 ```
 
 ## Configure
