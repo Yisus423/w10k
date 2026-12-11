@@ -16,9 +16,12 @@ public sealed class GitSegment : IPromptSegment
         bool dirty = g.NumStaged + g.NumUnstaged + g.NumUntracked + g.NumConflicted > 0;
         Rgb branchColor = g.NumConflicted > 0 ? s.ConflictFg : dirty ? s.DirtyFg : s.CleanFg;
 
+        // ASCII mode is a promise: a console that cannot carry Unicode still gets a usable prompt.
+        string up = ctx.Ascii ? "^" : "\u2191";
+        string down = ctx.Ascii ? "v" : "\u2193";
         string branchText = g.LocalBranch;
-        if (g.Ahead > 0) branchText += " \u2191" + g.Ahead;
-        if (g.Behind > 0) branchText += " \u2193" + g.Behind;
+        if (g.Ahead > 0) branchText += " " + up + g.Ahead;
+        if (g.Behind > 0) branchText += " " + down + g.Behind;
         if (g.RepoState.Length > 0) branchText += " " + g.RepoState;
 
         var sb = new StringBuilder(96);
@@ -34,7 +37,7 @@ public sealed class GitSegment : IPromptSegment
               .Append(branchText).Append(Ansi.Reset);
         }
 
-        if (g.NumConflicted > 0) Count(sb, s, s.ConflictFg, "\u2716", g.NumConflicted, ctx.Limits.MaxConflicted);
+        if (g.NumConflicted > 0) Count(sb, s, s.ConflictFg, ctx.Ascii ? "x" : "\u2716", g.NumConflicted, ctx.Limits.MaxConflicted);
         if (g.NumStaged > 0) Count(sb, s, s.StagedFg, "+", g.NumStaged, ctx.Limits.MaxStaged);
         if (g.NumUnstaged > 0) Count(sb, s, s.UnstagedFg, "!", g.NumUnstaged, ctx.Limits.MaxUnstaged);
         if (g.NumUntracked > 0) Count(sb, s, s.UntrackedFg, "?", g.NumUntracked, ctx.Limits.MaxUntracked);

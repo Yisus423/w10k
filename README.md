@@ -16,22 +16,55 @@ without a scripting language in the hot path.
 ## Install
 
 ```pwsh
-./scripts/install.ps1 -AddToProfile
+./scripts/install.ps1
 ```
 
-The installer checks PowerShell 7.4+, the CurrentUser ExecutionPolicy and (when
-possible) a Nerd Font, builds the module, and copies it to
-`<Documents>\PowerShell\Modules\W10k\<version>`.
+The installer checks PowerShell 7.4+, the CurrentUser ExecutionPolicy and the
+Nerd Font that Windows Terminal is actually configured with, builds the module,
+copies it to `<Documents>\PowerShell\Modules\W10k\<version>` and offers to add
+`Import-Module W10k` to your profile. Without that import the prompt never loads.
+
+Then verify the machine:
+
+```pwsh
+w10k doctor        # profile, prompt ownership, encoding, glyphs, fonts, gitstatusd
+w10k doctor -Fix   # add the missing profile import and set UTF-8 output
+```
 
 ## Configure
 
 ```pwsh
-w10k configure   # wizard: glyph test, style, height, transient, right prompt
+w10k configure   # wizard: font/glyphs, style, height, transient, right prompt
 w10k status      # current settings and cache size
 ```
 
+Each step shows every option with its own live preview, like `p10k configure`
+and `tide configure`:
+
+| step | question |
+| --- | --- |
+| 1 | does this look like a diamond? (no -> ASCII) |
+| 2 | Lean / Classic / Rainbow / Pure |
+| 3 | one line / two lines |
+| 4 | transient prompt |
+| 5 | duration at the right edge |
+| 6 | overwrite the config or print it |
+
+Keys: `1..4` pick, `y`/`n` answer, `r` restarts, `q` quits, `Esc` quits.
 Settings live in `~/.config/w10k/w10k.json` (override with `W10K_CONFIG_PATH`).
-ASCII separators are available for terminals without a Nerd Font.
+
+## Glyphs show as `?`
+
+Two different causes, both checked by `w10k doctor`:
+
+- **Encoding**: when the console output encoding cannot carry `❯ ↑ ↓ ✖` or the
+  powerline separator, the encoder substitutes `?`. w10k detects this at import,
+  switches to UTF-8, and falls back to ASCII if UTF-8 is not possible.
+- **Font**: Windows Terminal silently falls back when `font.face` is not an
+  installed family. A Nerd Font exposes two names - the legacy family
+  (`JetBrainsMono NF`) and the typographic family
+  (`JetBrainsMono Nerd Font`). Both are valid, and `w10k doctor` lists the ones
+  that exist.
 
 ## How it works
 

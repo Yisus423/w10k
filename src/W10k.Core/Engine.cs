@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Text;
 using W10k.Git;
 using W10k.Segments;
+using W10k.Text;
 
 namespace W10k;
 
@@ -87,6 +88,12 @@ public sealed class Engine : IDisposable
             _repoRoot[entry.Dir] = entry.Root;
         }
     }
+
+    /// <summary>True when the console encoding can carry the glyphs the active style emits.</summary>
+    public bool CanRenderGlyphs(Encoding encoding) =>
+        Ascii
+            ? GlyphSupport.CanRoundTrip(encoding, ">")
+            : GlyphSupport.CanRender(_style, encoding);
 
     /// <summary>How long Render may block waiting for a fresh status before using the cache.</summary>
     public int WaitBudgetMs { get; set; } = 50;

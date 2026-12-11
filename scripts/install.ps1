@@ -3,9 +3,12 @@
 .SYNOPSIS
     Installs W10k into the current user's PowerShell module path.
 .DESCRIPTION
-    Verifies PowerShell 7.4+, the ExecutionPolicy and (heuristically) a Nerd Font,
-    builds the module when -ModuleSource is omitted, then copies it to
-    <Documents>\PowerShell\Modules\W10k\<version>.
+    Verifies PowerShell 7.4+ and the ExecutionPolicy, builds the module when -ModuleSource is
+    omitted, copies it to <Documents>\PowerShell\Modules\W10k\<version>, checks that the
+    Windows Terminal font faces are really installed, and offers to import W10k from the
+    PowerShell profile (without that import the prompt never loads).
+.EXAMPLE
+    ./scripts/install.ps1
 .EXAMPLE
     ./scripts/install.ps1 -AddToProfile
 .EXAMPLE
@@ -23,8 +26,11 @@ param(
     # Parent module directory. Defaults to <Documents>\PowerShell\Modules.
     [string] $Destination,
 
-    # Append an Import-Module line to $PROFILE.CurrentUserAllHosts when missing.
+    # Append Import-Module W10k to the profile without asking.
     [switch] $AddToProfile,
+
+    # Never touch the profile (it is offered interactively by default).
+    [switch] $NoProfileImport,
 
     # Reinstall over an existing version.
     [switch] $Force
@@ -37,13 +43,17 @@ if ($Help) {
 install.ps1 - install W10k for the current user
 
 Usage:
-  ./scripts/install.ps1 [-AddToProfile] [-Force] [-ModuleSource <dir>] [-Destination <dir>] [-Help]
+  ./scripts/install.ps1 [-AddToProfile | -NoProfileImport] [-Force] [-ModuleSource <dir>] [-Destination <dir>] [-Help]
 
-  -AddToProfile   append Import-Module W10k to $PROFILE.CurrentUserAllHosts
-  -Force          reinstall over an existing version
-  -ModuleSource   use an already-built module folder instead of building
-  -Destination    parent module directory (default: <Documents>\PowerShell\Modules)
-  -Help, -h       show this help
+  -AddToProfile     add Import-Module W10k to the profile without asking
+  -NoProfileImport  never touch the profile (the default asks once)
+  -Force            reinstall over an existing version
+  -ModuleSource     use an already-built module folder instead of building
+  -Destination      parent module directory (default: <Documents>\PowerShell\Modules)
+  -Help, -h         show this help
+
+The installer verifies the Nerd Font that Windows Terminal is configured with. A face that is
+not installed makes Windows fall back to another font, which turns every powerline glyph into "?".
 '@
     return
 }
@@ -51,6 +61,13 @@ Usage:
 function Write-Step([string] $Message) { Write-Host "==> $Message" -ForegroundColor Cyan }
 function Write-Ok([string] $Message) { Write-Host "    ok: $Message" -ForegroundColor Green }
 function Write-Warn([string] $Message) { Write-Host "    warn: $Message" -ForegroundColor Yellow }
+
+function Add-W10kProfileImport([string] $Path) {
+    $dir = Split-Path -Parent $Path
+    if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+    if (-not (Test-Path -LiteralPath $Path)) { New-Item -ItemType File -Force -Path $Path | Out-Null }
+    Add-Content -LiteralPath $Path -Value "`n# w10k prompt`nImport-Module W10k -ErrorAction SilentlyContinue"
+}
 
 Write-Step 'Checking PowerShell version'
 $pv = $PSVersionTable.PSVersion
@@ -70,25 +87,6 @@ if ($IsWindows) {
     }
 } else {
     Write-Ok 'not Windows; ExecutionPolicy does not apply'
-}
-
-Write-Step 'Checking for a Nerd Font'
-# The installed family name is authoritative: "JetBrainsMono Nerd Font" is the file name,
-# while the family is "JetBrainsMono NF". Windows Terminal matches on the family, so a
-# face of "JetBrainsMono Nerd Font" silently falls back to a font without powerline glyphs.
-$nerdFamilies = @()
-try {
-    Add-Type -AssemblyName System.Drawing -ErrorAction Stop
-    $nerdFamilies = (New-Object System.Drawing.Text.InstalledFontCollection).Families |
-        Where-Object { $_.Name -match 'Nerd|\bNF\b' } | Select-Object -ExpandProperty Name
-} catch { }
-if ($nerdFamilies.Count -gt 0) {
-    Write-Ok ("installed families: " + ($nerdFamilies -join ', '))
-    Write-Warn ("set Windows Terminal font.face to the exact family: '{0}'" -f $nerdFamilies[0])
-    Write-Host '        Settings > Profiles > Defaults > Appearance > Font face' -ForegroundColor DarkGray
-    Write-Host '        (or profiles.defaults.font.face in settings.json)' -ForegroundColor DarkGray
-} else {
-    Write-Warn 'no Nerd Font detected. Install one, or run "w10k configure" and choose ASCII.'
 }
 
 $cleanup = $null
@@ -130,24 +128,82 @@ try {
     }
     Write-Ok 'W10k.Core.dll present'
 
-    if ($AddToProfile) {
-        Write-Step 'Updating profile'
-        $profilePath = $PROFILE.CurrentUserAllHosts
-        $profileDir = Split-Path -Parent $profilePath
-        if (-not (Test-Path $profileDir)) { New-Item -ItemType Directory -Force $profileDir | Out-Null }
-        if (-not (Test-Path $profilePath)) { New-Item -ItemType File -Force $profilePath | Out-Null }
-        $existing = Get-Content $profilePath -Raw -ErrorAction SilentlyContinue
-        if ($existing -notmatch 'Import-Module\s+W10k') {
-            Add-Content -Path $profilePath -Value "`n# w10k prompt`nImport-Module W10k -ErrorAction SilentlyContinue"
-            Write-Ok "added import to $profilePath"
+    # A font.face that is not installed makes Windows Terminal silently fall back to a font
+    # without powerline glyphs, so the configured faces are checked against the real name table.
+    Write-Step 'Checking fonts'
+    try {
+        Add-Type -Path (Join-Path $target 'W10k.Core.dll') -ErrorAction Stop | Out-Null
+        $fonts = [W10k.SystemInfo.FontCatalog]::Installed()
+        $nerd = @($fonts | Where-Object {
+            ($_.Family -match 'Nerd|\bNF\b') -or ($_.TypographicFamily -and $_.TypographicFamily -match 'Nerd')
+        })
+        if ($nerd.Count -eq 0) {
+            Write-Warn 'no Nerd Font installed; run "w10k configure" and answer no to the diamond test.'
         } else {
-            Write-Ok "profile already imports W10k"
+            $names = $nerd | ForEach-Object { $_.Family } | Sort-Object -Unique
+            Write-Ok ('Nerd Font families: ' + ($names -join ', '))
+        }
+
+        $settings = Join-Path $env:LOCALAPPDATA 'Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState\settings.json'
+        if (Test-Path -LiteralPath $settings) {
+            $json = Get-Content -LiteralPath $settings -Raw | ConvertFrom-Json
+            $faces = @()
+            $defaultFace = $null
+            try { $defaultFace = $json.profiles.defaults.font.face } catch { }
+            if ($defaultFace) { $faces += [pscustomobject]@{ Where = 'defaults'; Face = [string]$defaultFace } }
+            foreach ($p in @($json.profiles.list)) {
+                if (-not $p) { continue }
+                $face = $null
+                try { $face = $p.font.face } catch { }
+                if ($face) { $faces += [pscustomobject]@{ Where = [string]$p.name; Face = [string]$face } }
+            }
+            foreach ($f in $faces) {
+                if ([W10k.SystemInfo.FontCatalog]::Find($f.Face, $fonts).Count -gt 0) {
+                    Write-Ok ("Windows Terminal $($f.Where): '$($f.Face)' is installed")
+                } else {
+                    Write-Warn ("Windows Terminal $($f.Where): '$($f.Face)' is NOT installed; it falls back and glyphs show as '?'")
+                }
+            }
+        }
+    } catch {
+        Write-Warn "font check skipped: $($_.Exception.Message)"
+    }
+
+    Write-Step 'Checking the PowerShell profile'
+    $profilePath = $PROFILE.CurrentUserAllHosts
+    $imports = $false
+    $definesPrompt = $false
+    if (Test-Path -LiteralPath $profilePath) {
+        $text = Get-Content -LiteralPath $profilePath -Raw -ErrorAction SilentlyContinue
+        $imports = [bool]($text -match 'Import-Module\s+W10k')
+        $definesPrompt = [bool]($text -match 'function\s+prompt')
+    }
+    if ($definesPrompt) {
+        Write-Warn "your profile defines its own 'prompt' function; the last definition wins."
+    }
+    if ($imports) {
+        Write-Ok "$profilePath already imports W10k"
+    }
+    elseif ($NoProfileImport) {
+        Write-Warn "profile not changed (-NoProfileImport). Run 'w10k doctor -Fix' later."
+    }
+    else {
+        $answer = 'y'
+        $ask = -not $AddToProfile -and -not [Console]::IsInputRedirected
+        if ($ask) { $answer = Read-Host "    add 'Import-Module W10k' to $profilePath? [Y/n]" }
+        if ($answer -eq '' -or $answer -match '^(y|yes|s|si|sí)$') {
+            Add-W10kProfileImport $profilePath
+            Write-Ok "added Import-Module W10k to $profilePath"
+        }
+        else {
+            Write-Warn "profile not changed. Without the import the prompt never loads; run 'w10k doctor -Fix'."
         }
     }
 
     Write-Host ''
-    Write-Host 'Done. Open a new shell, then run:' -ForegroundColor Green
-    Write-Host '    w10k configure' -ForegroundColor DarkGray
+    Write-Host 'Done. Open a NEW shell (the old one still holds the previous DLL), then run:' -ForegroundColor Green
+    Write-Host '    w10k doctor      # verifies profile, encoding, glyphs and fonts' -ForegroundColor DarkGray
+    Write-Host '    w10k configure   # p10k-style wizard' -ForegroundColor DarkGray
 }
 finally {
     if ($cleanup -and (Test-Path $cleanup)) { Remove-Item -Recurse -Force $cleanup -ErrorAction SilentlyContinue }
