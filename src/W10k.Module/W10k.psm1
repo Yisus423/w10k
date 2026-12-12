@@ -389,18 +389,24 @@ function script:Get-W10kStartupFiles {
         [pscustomobject]@{ Path = $PROFILE.CurrentUserAllHosts; Kind = 'profile' }
         [pscustomobject]@{ Path = $PROFILE.CurrentUserCurrentHost; Kind = 'profile' }
     )
+    $script:w10kSettingsWarning = $null
     $settings = Join-Path $env:LOCALAPPDATA 'Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState\settings.json'
     if (Test-Path -LiteralPath $settings) {
         $json = $null
-        try { $json = Get-Content -LiteralPath $settings -Raw | ConvertFrom-Json } catch { }
+        # JSONC comments or a half-written file: keep the failure visible instead of silently
+        # falling back to $PROFILE and reporting a wrong startup file as fixed.
+        try { $json = Get-Content -LiteralPath $settings -Raw | ConvertFrom-Json }
+        catch { $script:w10kSettingsWarning = 'could not read Windows Terminal settings.json: ' + $_.Exception.Message }
         if ($json) {
             foreach ($p in @($json.profiles.list)) {
                 if (-not $p) { continue }
                 $cmd = ''
                 try { $cmd = [string]$p.commandline } catch { }
                 if (-not $cmd) { continue }
-                foreach ($match in [regex]::Matches($cmd, '[^\s"'']+\.ps1')) {
-                    $path = $match.Value
+                # A quoted path may contain spaces; an unquoted token never does.
+                $pattern = '(["\x27])((?:[A-Za-z]:[\\/]|\\\\|~[\\/]|\$HOME[\\/]|\$env:USERPROFILE[\\/])[^"\x27]*\.ps1)\1|[^\s"\x27]+\.ps1'
+                foreach ($match in [regex]::Matches($cmd, $pattern)) {
+                    $path = if ($match.Groups[2].Success) { $match.Groups[2].Value } else { $match.Value }
                     $path = $path -replace '(?i)^~', $HOME
                     $path = $path -replace '(?i)^\$home', $HOME
                     $path = $path -replace '(?i)^\$env:userprofile', $HOME
@@ -505,6 +511,7 @@ function script:Invoke-W10kDoctor {
     else {
         Write-W10kCheck 'startup' 'no PowerShell startup file resolved' 'warn'
     }
+    if ($script:w10kSettingsWarning) { Write-W10kCheck 'settings' $script:w10kSettingsWarning 'warn' }
 
     $promptCmd = Get-Command prompt -CommandType Function -ErrorAction SilentlyContinue | Select-Object -First 1
     $promptSource = if ($promptCmd) { [string]$promptCmd.Source } else { '' }
@@ -537,7 +544,8 @@ function script:Invoke-W10kDoctor {
     # how a working Nerd Font ends up rendering every powerline glyph as '?'.
     $faces = @(Get-W10kTerminalFonts)
     if ($faces.Count -eq 0) {
-        Write-W10kCheck 'font' 'no Windows Terminal settings.json found' 'info'
+        $fontDetail = if ($script:w10kSettingsWarning) { 'settings.json unreadable; font faces not checked' } else { 'no Windows Terminal settings.json found' }
+        Write-W10kCheck 'font' $fontDetail 'info'
     }
     else {
         $installed = [W10k.SystemInfo.FontCatalog]::Installed()

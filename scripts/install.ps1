@@ -72,15 +72,20 @@ function Get-W10kStartupFiles {
     $settings = Join-Path $env:LOCALAPPDATA 'Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState\settings.json'
     if (Test-Path -LiteralPath $settings) {
         $json = $null
-        try { $json = Get-Content -LiteralPath $settings -Raw | ConvertFrom-Json } catch { }
+        # JSONC comments or a half-written file: say so, because falling back to $PROFILE
+        # would report success for a shell that never reads it.
+        try { $json = Get-Content -LiteralPath $settings -Raw | ConvertFrom-Json }
+        catch { Write-Warn ('could not read Windows Terminal settings.json ({0}); startup discovery used $PROFILE only' -f $_.Exception.Message) }
         if ($json) {
             foreach ($p in @($json.profiles.list)) {
                 if (-not $p) { continue }
                 $cmd = ''
                 try { $cmd = [string]$p.commandline } catch { }
                 if (-not $cmd) { continue }
-                foreach ($match in [regex]::Matches($cmd, '[^\s"'']+\.ps1')) {
-                    $path = $match.Value
+                # A quoted path may contain spaces; an unquoted token never does.
+                $pattern = '(["\x27])((?:[A-Za-z]:[\\/]|\\\\|~[\\/]|\$HOME[\\/]|\$env:USERPROFILE[\\/])[^"\x27]*\.ps1)\1|[^\s"\x27]+\.ps1'
+                foreach ($match in [regex]::Matches($cmd, $pattern)) {
+                    $path = if ($match.Groups[2].Success) { $match.Groups[2].Value } else { $match.Value }
                     $path = $path -replace '(?i)^~', $HOME
                     $path = $path -replace '(?i)^\$home', $HOME
                     $path = $path -replace '(?i)^\$env:userprofile', $HOME
@@ -178,13 +183,14 @@ try {
                     Copy-Item -LiteralPath $item.FullName -Destination $destination -Force -ErrorAction Stop
                 }
                 catch {
+                    $copyError = $_.Exception.Message
                     $sourceHash = (Get-FileHash -LiteralPath $item.FullName -Algorithm SHA256).Hash
                     $targetHash = if (Test-Path -LiteralPath $destination) { (Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash } else { '' }
-                    if ($targetHash -eq $sourceHash) { $skipped += $relative } else { $blocked += $relative }
+                    if ($targetHash -eq $sourceHash) { $skipped += $relative } else { $blocked += ('{0} ({1})' -f $relative, $copyError) }
                 }
             }
             if ($blocked.Count -gt 0) {
-                throw ("could not replace {0}. Close every PowerShell window (and any gitstatusd) and run the installer again." -f ($blocked -join ', '))
+                throw ("could not replace {0}. If a file is in use, close every PowerShell window (and any gitstatusd) and run the installer again." -f ($blocked -join ', '))
             }
             $note = if ($skipped.Count -gt 0) { " (already identical, in use: $($skipped -join ', '))" } else { '' }
             Write-Ok "copied to $target$note"
