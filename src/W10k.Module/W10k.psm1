@@ -482,6 +482,9 @@ function script:Invoke-W10kDoctor {
     # The file that writes the active prompt is the one that must import W10k.
     $importTarget = $startups | Where-Object { $_.Exists -and $_.DefinesPrompt } | Select-Object -First 1
     if (-not $importTarget) { $importTarget = $startups | Where-Object { $_.Exists -and $_.Kind -eq 'terminal' } | Select-Object -First 1 }
+    # Both $PROFILE scripts load in a normal shell, so a file that already imports W10k must win
+    # over the path-sorted profile pick; otherwise -Fix appends a duplicate import next to it.
+    if (-not $importTarget) { $importTarget = $startups | Where-Object { $_.Imports } | Select-Object -First 1 }
     if (-not $importTarget) { $importTarget = $startups | Where-Object { $_.Kind -eq 'profile' } | Select-Object -First 1 }
     $imported = [bool]($importTarget -and $importTarget.Imports)
 
