@@ -4,7 +4,7 @@ namespace W10k.Segments;
 public sealed class DirectorySegment : IPromptSegment
 {
     public string? Render(PromptContext ctx) =>
-        ctx.Style.Block(ShortenPath(ctx.Cwd), ctx.Style.DirFg);
+        ctx.Style.Block(ShortenPath(ctx.Cwd), ctx.Style.DirFg, ctx.Style.DirBlockText);
 
     public static string ShortenPath(string cwd, string? home = null)
     {

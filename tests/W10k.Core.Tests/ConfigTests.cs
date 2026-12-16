@@ -195,6 +195,44 @@ public class ConfigTests
     }
 
     [Fact]
+    public void RenderPreview_RainbowUsesP10kBlocksAndStyledRightPrompt()
+    {
+        string cache = Path.Combine(Path.GetTempPath(), "w10k-rb-" + Guid.NewGuid().ToString("N") + ".json");
+        var cfg = new W10kConfig { Preset = PromptPreset.Rainbow, RightPrompt = true, DurationThresholdMs = 1000 };
+        var eng = new Engine("unused-root", store: new StatusCacheStore(cache), config: cfg);
+        try
+        {
+            string s = eng.RenderPreview(100);
+            string plain = System.Text.RegularExpressions.Regex.Replace(s, "\x1b\\[[0-9;]*m", "");
+            Assert.Contains("\x1b[48;2;89;194;255m", s);  // blue directory block
+            Assert.Contains("\x1b[38;2;221;221;221m", s); // light path text
+            Assert.Contains("3200ms", plain);
+            Assert.Contains("\x1b[38;2;230;180;80m\uE0B2", s); // right duration block with left cap
+            // Seamless transition: the directory arrow is drawn on the next block's yellow bg.
+            Assert.Contains("\x1b[48;2;230;180;80m\x1b[38;2;89;194;255m\uE0B0", s);
+            Assert.True(Ansi.VisibleLength(s) <= 100, $"visible {Ansi.VisibleLength(s)} > 100");
+        }
+        finally { eng.Dispose(); if (File.Exists(cache)) File.Delete(cache); }
+    }
+
+    [Fact]
+    public void RenderPreview_ClassicClosesTheSharedRibbon()
+    {
+        string cache = Path.Combine(Path.GetTempPath(), "w10k-cl-" + Guid.NewGuid().ToString("N") + ".json");
+        var cfg = new W10kConfig { Preset = PromptPreset.Classic, DurationThresholdMs = 1000 };
+        var eng = new Engine("unused-root", store: new StatusCacheStore(cache), config: cfg);
+        try
+        {
+            string s = eng.RenderPreview(100, "git status --short");
+            Assert.Contains("\x1b[48;2;68;68;68m", s);
+            Assert.Contains("\uE0B1", s); // separator between same-background blocks
+            // Exactly one closing powerline arrow survives after fixing the last block.
+            Assert.Single(System.Text.RegularExpressions.Regex.Matches(s, "\uE0B0").Cast<System.Text.RegularExpressions.Match>());
+        }
+        finally { eng.Dispose(); if (File.Exists(cache)) File.Delete(cache); }
+    }
+
+    [Fact]
     public void Style_RainbowUsesPowerlineAndNerdGlyph()
     {
         var nerd = PromptStyle.ForPreset(PromptPreset.Rainbow, PromptSeparator.Nerd);
@@ -203,6 +241,20 @@ public class ConfigTests
 
         var ascii = PromptStyle.ForPreset(PromptPreset.Rainbow, PromptSeparator.Ascii);
         Assert.Equal(">", ascii.SeparatorGlyph);
+    }
+
+    [Fact]
+    public void Style_ClassicUsesExactP10k256Palette()
+    {
+        var c = PromptStyle.ForPreset(PromptPreset.Classic, PromptSeparator.Nerd);
+        Assert.Equal("\uE0B0", c.SeparatorGlyph);
+        Assert.Equal(new Rgb(0x00, 0x87, 0xaf), c.DirFg);        // 31
+        Assert.Equal(new Rgb(0x5f, 0xd7, 0x00), c.CleanFg);       // 76
+        Assert.Equal(new Rgb(0xd7, 0xaf, 0x00), c.DirtyFg);       // 178
+        Assert.Equal(new Rgb(0xff, 0x00, 0x00), c.ConflictFg);    // 196
+        Assert.Equal(new Rgb(0x00, 0xaf, 0xff), c.UntrackedFg);   // 39
+        Assert.Equal(new Rgb(0xa8, 0xa8, 0xa8), c.DurationFg);    // 248
+        Assert.Equal(new Rgb(0x44, 0x44, 0x44), c.SharedBackground!.Value); // 238
     }
 
     [Fact]

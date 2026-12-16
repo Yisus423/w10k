@@ -212,11 +212,14 @@ public sealed class Engine : IDisposable
             sb.Append(segment.Render(ctx));
         }
 
+        string closed = _style.FinishLeftShared(_style.JoinTransitions(sb.ToString()));
+        sb.Clear().Append(closed);
+
         if (!string.IsNullOrEmpty(suffix)) sb.Append(suffix);
 
         if (Config.RightPrompt && !ctx.TwoLine)
         {
-            string? right = new DurationSegment().Render(ctx);
+            string? right = new DurationSegment().RenderRight(ctx);
             if (!string.IsNullOrEmpty(right))
             {
                 int leftLen = Ansi.VisibleLength(sb.ToString());

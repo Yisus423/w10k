@@ -13,8 +13,9 @@ public sealed class GitSegment : IPromptSegment
         if (g is not { HasRepo: true }) return null;
 
         var s = ctx.Style;
-        bool dirty = g.NumStaged + g.NumUnstaged + g.NumUntracked + g.NumConflicted > 0;
-        Rgb branchColor = g.NumConflicted > 0 ? s.ConflictFg : dirty ? s.DirtyFg : s.CleanFg;
+        bool modified = g.NumStaged + g.NumUnstaged + g.NumConflicted > 0;
+        bool anyChange = modified || g.NumUntracked > 0;
+        Rgb branchColor = g.NumConflicted > 0 ? s.ConflictFg : anyChange ? s.DirtyFg : s.CleanFg;
 
         // ASCII mode is a promise: a console that cannot carry Unicode still gets a usable prompt.
         string up = ctx.Ascii ? "^" : "\u2191";
@@ -24,30 +25,45 @@ public sealed class GitSegment : IPromptSegment
         if (g.Behind > 0) branchText += " " + down + g.Behind;
         if (g.RepoState.Length > 0) branchText += " " + g.RepoState;
 
-        var sb = new StringBuilder(96);
         if (s.Powerline)
         {
-            // One block per piece: the text is dark on the block color (never fg == bg) and
-            // the background covers the counters instead of ending before them.
-            sb.Append(s.Block(branchText, branchColor));
-        }
-        else
-        {
-            sb.Append(' ').Append(Ansi.Fg(branchColor.R, branchColor.G, branchColor.B))
-              .Append(branchText).Append(Ansi.Reset);
+            // p10k: the VCS segment is ONE block; its background carries the repo state
+            // (green clean, yellow modified) and the counters live inside it.
+            // p10k Rainbow: branch text is black; p10k Classic: branch text is always green.
+            Rgb branchFg = s.SharedBlock ? s.CleanFg : s.BlockText;
+            var runs = new List<(string Text, Rgb Fg)> { (branchText, branchFg) };
+            AddRun(runs, s, g.NumConflicted, s.ConflictFg, ctx.Ascii ? "x" : "\u2716", ctx.Limits.MaxConflicted);
+            AddRun(runs, s, g.NumStaged, s.StagedFg, "+", ctx.Limits.MaxStaged);
+            AddRun(runs, s, g.NumUnstaged, s.UnstagedFg, "!", ctx.Limits.MaxUnstaged);
+            AddRun(runs, s, g.NumUntracked, s.UntrackedFg, "?", ctx.Limits.MaxUntracked);
+            // Only staged/unstaged/conflicted changes switch the block to modified yellow;
+            // an untracked-only repo stays on the clean/untracked green background (p10k).
+            return s.BlockRuns(runs, modified ? s.DirtyFg : s.CleanFg);
         }
 
-        if (g.NumConflicted > 0) Count(sb, s, s.ConflictFg, ctx.Ascii ? "x" : "\u2716", g.NumConflicted, ctx.Limits.MaxConflicted);
-        if (g.NumStaged > 0) Count(sb, s, s.StagedFg, "+", g.NumStaged, ctx.Limits.MaxStaged);
-        if (g.NumUnstaged > 0) Count(sb, s, s.UnstagedFg, "!", g.NumUnstaged, ctx.Limits.MaxUnstaged);
-        if (g.NumUntracked > 0) Count(sb, s, s.UntrackedFg, "?", g.NumUntracked, ctx.Limits.MaxUntracked);
+        var sb = new StringBuilder(96);
+        sb.Append(' ').Append(Ansi.Fg(branchColor.R, branchColor.G, branchColor.B))
+          .Append(branchText).Append(Ansi.Reset);
+        AddPlain(sb, g.NumConflicted, s.ConflictFg, ctx.Ascii ? "x" : "\u2716", ctx.Limits.MaxConflicted);
+        AddPlain(sb, g.NumStaged, s.StagedFg, "+", ctx.Limits.MaxStaged);
+        AddPlain(sb, g.NumUnstaged, s.UnstagedFg, "!", ctx.Limits.MaxUnstaged);
+        AddPlain(sb, g.NumUntracked, s.UntrackedFg, "?", ctx.Limits.MaxUntracked);
         return sb.ToString();
     }
 
-    private static void Count(StringBuilder sb, PromptStyle style, Rgb color, string sign, int count, int cap)
+    private static void AddRun(List<(string Text, Rgb Fg)> runs, PromptStyle s, int count, Rgb color, string sign, int cap)
     {
+        if (count <= 0) return;
         string text = sign + count + (count >= cap ? "+" : "");
-        if (style.Powerline) sb.Append(style.Block(text, color));
-        else sb.Append(Ansi.Fg(color.R, color.G, color.B)).Append(' ').Append(text).Append(Ansi.Reset);
+        bool conflict = sign == "x" || sign == "\u2716";
+        Rgb fg = s.SharedBlock ? color : (conflict ? s.ConflictFg : s.BlockText);
+        runs.Add((" " + text, fg));
+    }
+
+    private static void AddPlain(StringBuilder sb, int count, Rgb color, string sign, int cap)
+    {
+        if (count <= 0) return;
+        string text = sign + count + (count >= cap ? "+" : "");
+        sb.Append(Ansi.Fg(color.R, color.G, color.B)).Append(' ').Append(text).Append(Ansi.Reset);
     }
 }
