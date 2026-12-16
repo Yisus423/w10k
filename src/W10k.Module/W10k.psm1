@@ -8,7 +8,18 @@ if (-not (Test-Path $dll)) {
 }
 
 # Loaded from an already-built file so the module stays dependency-free.
-Add-Type -Path $dll
+# LoadFrom maps the DLL directly; Add-Type adds its own command setup on top of loading
+# an already-built file. Re-importing the same file reuses the loaded assembly; a
+# different copy already loaded in this session fails loudly instead of running this
+# script against older types.
+$core = [System.AppDomain]::CurrentDomain.GetAssemblies() |
+    Where-Object { $_.GetName().Name -eq 'W10k.Core' } | Select-Object -First 1
+if (-not $core) {
+    $core = [System.Reflection.Assembly]::LoadFrom($dll)
+}
+elseif ($core.Location -ne [System.IO.Path]::GetFullPath($dll)) {
+    throw "W10k.Core is already loaded from '$($core.Location)'. Start a new shell to load '$dll'."
+}
 
 $script:engine = [W10k.Engine]::Start($PSScriptRoot)
 $script:config = [W10k.W10kConfig]::Load()
@@ -40,6 +51,9 @@ $global:__w10kTransient = $false
 # so the line collapses to just the sign before the command output is printed. A PSReadLine
 # key handler runs with a runspace, so InvokePrompt() calls our prompt (unlike background threads).
 function script:Enable-W10kTransient([bool] $Enabled) {
+    # Nothing to undo when transient was never installed; probing for the cmdlet first would
+    # autoload PSReadLine into shells that do not use it.
+    if (-not $Enabled -and -not $script:w10kTransientInstalled) { return }
     if (-not (Get-Command Set-PSReadLineKeyHandler -ErrorAction SilentlyContinue)) { return }
     if ($Enabled) {
         Set-PSReadLineKeyHandler -Key Enter -ScriptBlock {
