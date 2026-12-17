@@ -50,6 +50,8 @@ Decisions for that session:
 - Automated Pester tests for startup discovery (R3-2).
 - Review lineage `review-a8510ee63a4a66f9` is stuck at `targeted_validation_required` (OpenCode relay refused the validator role twice). Review never blocks delivery; releasing authority needs maintainer/user authorization. Do not re-run that ceremony.
 - Latest commits `cba2b43` and `150ee73` were assessed medium/`under_budget` (no native review due).
+- Engram mirror of `odd/tasks/w10k.md` is pending: `mem_save` fails with `foreign-project` (cannot resolve the OpenCode runtime session). The file is the source of truth.
+- Commit `c50e046` (installer lock handling): native review was declined for that candidate ("Saltear esta vez"), exit 0, no review record; delivery is unaffected.
 
 ## Starter prompts
 
