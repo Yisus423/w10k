@@ -1,6 +1,6 @@
 # w10k handoff — next sessions (2026-12-16)
 
-State: branch `feat/w10k-v1`, HEAD `c50e046`, module version 0.3.1 (0.3.1 installed side-by-side; 0.3.0 shells keep running until restart). Unpushed commits exist; push/PR/merge stay user decisions. Current behavior specs live in `odd/tasks/w10k.md` (S1–S13, T1–T23, L1–L30). Worktree is clean apart from this untracked file.
+State: branch `feat/w10k-v1`, HEAD pending, module version 0.3.2 (0.3.2 installed side-by-side; older shells keep running until restart). Unpushed commits exist; push/PR/merge stay user decisions. Current behavior specs live in `odd/tasks/w10k.md` (S1–S13, T1–T24, L1–L31). Worktree is clean apart from this untracked file.
 
 ## Session 1 — Shell startup performance (done 2026-12-16, commit `296c580`)
 
@@ -23,6 +23,10 @@ The old 0.3.0 DLL was locked by the Herdr shell and the Windows Terminal shell, 
 ## Installer lock handling (done 2026-12-16, commit `c50e046`)
 
 `install.ps1` no longer fails with `could not replace W10k.Core.dll (... being used by another process)` when a shell holds the installed module. It probes `W10k.Core.dll` and `gitstatusd\usr\bin\gitstatusd.exe` with `FileAccess::Read` + `FileShare::None` before touching anything, reports `already up to date` when the highest installed version already holds this build (tree compared by relative path + SHA256, manifest `ModuleVersion` line ignored), and otherwise copies side by side as the next patch version and rewrites the copied manifest's version. The target is `max(manifest version, highest installed version)` so a newer build can never be shadowed by a higher-numbered older directory (an independent verifier found that bug in the first version). The font check reuses an already-loaded `W10k.SystemInfo.FontCatalog`, so running the installer from a shell that has W10k imported no longer skips the whole font block. Evidence in `odd/tasks/w10k.md` T23/L30; the durable Pester suite is still backlog R3-2.
+
+## Command duration fix (done 2026-12-17)
+
+`sleep 15` never showed a duration because `W10k.psm1`'s `global:prompt` never set `Engine.LastDurationMs`. The prompt now derives the duration from `Get-History -Count 1` (`Duration`) after capturing `$?` first, so the error sign keeps working. Checked by `tests/duration-sim.ps1` (piped ConsoleHost, prints `RESULT: PASS`). Module bumped to 0.3.2; see `odd/tasks/w10k.md` T24/L31.
 
 ## Session 2 — Configuration redesign (env vars, extensible)
 

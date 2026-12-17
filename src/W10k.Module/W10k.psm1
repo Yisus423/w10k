@@ -75,12 +75,30 @@ function script:Enable-W10kTransient([bool] $Enabled) {
     }
 }
 
+# S7: duration comes from PowerShell's own history timestamps for the command that just ran.
+# Get-History inside the prompt returns that command; the engine hides anything below
+# DurationThresholdMs and puts the duration on the right prompt when RightPrompt is on.
+function script:Set-W10kDuration {
+    $ms = 0L
+    try {
+        $last = Get-History -Count 1 -ErrorAction Stop
+        if ($last -and $last.Duration.TotalMilliseconds -gt 0) {
+            $ms = [long][Math]::Round($last.Duration.TotalMilliseconds)
+        }
+    }
+    catch { }
+    $script:engine.LastDurationMs = $ms
+}
+
 # PowerShell's location is the source of truth; Environment.CurrentDirectory can diverge.
 function global:prompt {
+    # Captured before anything else runs: calling a function resets $? to its own outcome.
+    $ok = $?
     if ($global:__w10kTransient) { return $script:engine.RenderTransient() }
     # Non-filesystem providers (Env:, Function:, Registry:) have no git; ProviderPath is stale/empty.
     if ($PWD.Provider.Name -ne 'FileSystem') { return $script:engine.RenderConsole($PWD.Path) }
-    $script:engine.Render($?, $PWD.ProviderPath)
+    Set-W10kDuration
+    $script:engine.Render($ok, $PWD.ProviderPath)
 }
 
 try { Enable-W10kTransient ([bool]$script:config.TransientPrompt) } catch { }
