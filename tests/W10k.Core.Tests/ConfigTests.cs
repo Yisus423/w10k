@@ -265,4 +265,41 @@ public class ConfigTests
         Assert.False(lean.Powerline);
         Assert.NotEqual(lean.DirFg, rainbow.DirFg);
     }
+
+    [Fact]
+    public void Compose_RightPromptSavesAndRestoresCursorInRealPrompt()
+    {
+        string cache = TempPath();
+        var cfg = new W10kConfig { RightPrompt = true, DurationThresholdMs = 1000 };
+        var eng = new Engine("unused-root", store: new StatusCacheStore(cache), config: cfg);
+        try
+        {
+            var ctx = new PromptContext
+            {
+                Cwd = "C:\\work\\demo",
+                Success = true,
+                DurationMs = 3200,
+                DurationThresholdMs = 1000,
+                Style = PromptStyle.ForPreset(PromptPreset.Lean, PromptSeparator.Nerd),
+            };
+            // Real prompt: PSReadLine takes the cursor position after the prompt as the input
+            // origin, so the right block must be drawn with the cursor saved and restored.
+            string real = eng.Compose(ctx, 100, null, rightAtEdge: true);
+            Assert.Contains(Ansi.SaveCursor, real, StringComparison.Ordinal);
+            Assert.EndsWith(Ansi.RestoreCursor, real, StringComparison.Ordinal);
+            Assert.Contains("3200ms", real);
+            Assert.Equal(100, Ansi.VisibleLength(real));
+            int save = real.IndexOf(Ansi.SaveCursor, StringComparison.Ordinal);
+            int dur = real.IndexOf("3200ms", StringComparison.Ordinal);
+            Assert.True(save >= 0 && dur > save, "right prompt must be drawn after the saved cursor");
+
+            // Preview lays the right block out inline, without cursor movement.
+            string preview = eng.Compose(ctx, 100, "git status");
+            Assert.DoesNotContain(Ansi.SaveCursor, preview, StringComparison.Ordinal);
+            Assert.DoesNotContain(Ansi.RestoreCursor, preview, StringComparison.Ordinal);
+            Assert.Contains("3200ms", preview);
+            Assert.True(Ansi.VisibleLength(preview) <= 100);
+        }
+        finally { eng.Dispose(); if (File.Exists(cache)) File.Delete(cache); }
+    }
 }

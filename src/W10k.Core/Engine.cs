@@ -180,7 +180,7 @@ public sealed class Engine : IDisposable
             Style = _style,
         };
 
-        return Compose(ctx);
+        return Compose(ctx, rightAtEdge: true);
     }
 
     /// <summary>Minimal prompt used to collapse the previous command line (S5 transient prompt).</summary>
@@ -202,7 +202,11 @@ public sealed class Engine : IDisposable
     }
 
     /// <summary>Left prompt plus an optional right-aligned segment (S8 right prompt).</summary>
-    private string Compose(PromptContext ctx, int? width = null, string? suffix = null)
+    /// <param name="rightAtEdge">True for the real prompt: the right block is drawn with the
+    /// cursor saved and restored, because PSReadLine takes the cursor position after the prompt as
+    /// the input origin; without it typing would start at the right edge. Previews lay the right
+    /// block out inline instead.</param>
+    internal string Compose(PromptContext ctx, int? width = null, string? suffix = null, bool rightAtEdge = false)
     {
         var sb = new StringBuilder(192);
         foreach (var segment in _segments)
@@ -226,7 +230,11 @@ public sealed class Engine : IDisposable
                 int rightLen = Ansi.VisibleLength(right);
                 int pad = (width ?? SafeWidth()) - leftLen - rightLen;
                 // A narrow terminal cannot fit the right prompt; dropping it beats wrapping.
-                if (pad > 0) sb.Append(new string(' ', pad)).Append(right);
+                if (pad > 0)
+                {
+                    if (rightAtEdge) sb.Append(Ansi.SaveCursor).Append(new string(' ', pad)).Append(right).Append(Ansi.RestoreCursor);
+                    else sb.Append(new string(' ', pad)).Append(right);
+                }
             }
         }
         return sb.ToString();

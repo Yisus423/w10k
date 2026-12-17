@@ -7,4 +7,7 @@
     <AssemblyName>W10k.Core</AssemblyName>
     <RootNamespace>W10k</RootNamespace>
   </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="W10k.Core.Tests" />
+  </ItemGroup>
 </Project>
