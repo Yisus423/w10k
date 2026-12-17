@@ -6,7 +6,9 @@
     Verifies PowerShell 7.4+ and the ExecutionPolicy, builds the module when -ModuleSource is
     omitted, copies it to <Documents>\PowerShell\Modules\W10k\<version>, checks that the
     Windows Terminal font faces are really installed, and offers to import W10k from the
-    PowerShell profile (without that import the prompt never loads).
+    PowerShell profile (without that import the prompt never loads). When a running shell still
+    holds the installed module open, the same build is installed as the next patch version side by
+    side instead of failing.
 .EXAMPLE
     ./scripts/install.ps1
 .EXAMPLE
@@ -54,6 +56,10 @@ Usage:
 
 The installer verifies the Nerd Font that Windows Terminal is configured with. A face that is
 not installed makes Windows fall back to another font, which turns every powerline glyph into "?".
+
+When a shell already has W10k loaded its DLL cannot be overwritten. The installer then copies
+the build to the next patch version (side by side) and leaves the running copy untouched; new
+shells pick the highest version automatically.
 '@
     return
 }
@@ -61,6 +67,71 @@ not installed makes Windows fall back to another font, which turns every powerli
 function Write-Step([string] $Message) { Write-Host "==> $Message" -ForegroundColor Cyan }
 function Write-Ok([string] $Message) { Write-Host "    ok: $Message" -ForegroundColor Green }
 function Write-Warn([string] $Message) { Write-Host "    warn: $Message" -ForegroundColor Yellow }
+
+# A mapped assembly or a running gitstatusd cannot be overwritten. Opening the file with no
+# sharing fails exactly when another process still holds it, which is the condition that would
+# otherwise surface much later as an obscure "being used by another process" copy error.
+function Test-W10kFileLocked([string] $Path) {
+    if (-not (Test-Path -LiteralPath $Path)) { return $false }
+    try {
+        $stream = [System.IO.File]::Open($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::None)
+        $stream.Dispose()
+        return $false
+    }
+    catch { return $true }
+}
+
+# Compares two module trees by relative path and SHA256, so a locked install that already holds
+# exactly this build is reported as up to date instead of gaining a new version directory.
+function Test-W10kSameTree([string] $Left, [string] $Right) {
+    $hashes = Get-W10kTreeHashes $Left
+    $other = Get-W10kTreeHashes $Right
+    if ($hashes.Count -ne $other.Count) { return $false }
+    foreach ($key in $hashes.Keys) {
+        if (-not $other.ContainsKey($key) -or $other[$key] -ne $hashes[$key]) { return $false }
+    }
+    return $true
+}
+
+# Relative path -> SHA256 for every file, except the manifest's ModuleVersion line: a side-by-side
+# copy is expected to advertise the bumped version and is otherwise byte-identical.
+function Get-W10kTreeHashes([string] $Root) {
+    $rootPath = (Resolve-Path -LiteralPath $Root).Path.TrimEnd('\', '/')
+    $map = @{}
+    foreach ($file in Get-ChildItem -Recurse -File -LiteralPath $rootPath) {
+        $relative = $file.FullName.Substring($rootPath.Length).TrimStart('\', '/')
+        if ($relative -eq 'W10k.psd1') {
+            $manifest = [regex]::Replace([System.IO.File]::ReadAllText($file.FullName), '(?m)^\s*ModuleVersion\s*=.*$', '')
+            $map[$relative] = 'text:' + $manifest
+        }
+        else {
+            $map[$relative] = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
+        }
+    }
+    return $map
+}
+
+# The copied manifest must advertise the bumped version, or PowerShell would treat it as a
+# duplicate of the locked install and never pick it.
+function Set-W10kManifestVersion([string] $Path, [string] $Version) {
+    $bytes = [System.IO.File]::ReadAllBytes($Path)
+    $bom = $bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF
+    $text = [System.IO.File]::ReadAllText($Path)
+    $quoted = "'" + $Version + "'"
+    $pattern = "(?m)^(\s*ModuleVersion\s*=\s*)'[^']*'"
+    $text = [regex]::Replace($text, $pattern, ('${1}' + $quoted))
+    [System.IO.File]::WriteAllText($Path, $text, [System.Text.UTF8Encoding]::new($bom))
+}
+
+# Bumps the patch until the directory is free, so consecutive locked installs still land in
+# distinct directories and Import-Module keeps choosing the highest version.
+function Get-W10kNextVersion([string] $Parent, [string] $Version) {
+    $next = [version]$Version
+    do {
+        $next = [version]::new($next.Major, $next.Minor, $next.Build + 1)
+    } while (Test-Path -LiteralPath (Join-Path $Parent $next.ToString()))
+    return $next.ToString()
+}
 
 # A shell started with -NoProfile never reads $PROFILE; a Windows Terminal profile often
 # dot-sources its own file. The startup file that defines prompt is the one to edit.
@@ -143,16 +214,61 @@ try {
         throw "No W10k.psd1 in '$ModuleSource'. Pass -ModuleSource pointing at a built module."
     }
     $manifest = Import-PowerShellDataFile $manifestPath
-    $version = [string]$manifest.ModuleVersion
+    $manifestVersion = [string]$manifest.ModuleVersion
 
     if (-not $Destination) {
         $Destination = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'PowerShell\Modules'
     }
-    $target = Join-Path (Join-Path $Destination 'W10k') $version
+
+    # Installed copies are numbered and Import-Module loads the highest version, so a new build must
+    # never land below an existing one: an older build would keep winning in new shells.
+    $moduleRoot = Join-Path $Destination 'W10k'
+    $installed = @(Get-ChildItem -Directory -LiteralPath $moduleRoot -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -match '^[0-9]+(\.[0-9]+){1,3}$' } |
+        Sort-Object { [version]$_.Name } -Descending)
+
+    # Only the highest version is ever loaded, so only that one can already be up to date.
+    $current = $null
+    if ($installed.Count -gt 0 -and (Test-W10kSameTree $ModuleSource $installed[0].FullName)) {
+        $current = $installed[0]
+    }
+
+    $version = $manifestVersion
+    if ($installed.Count -gt 0 -and [version]$installed[0].Name -gt [version]$version) {
+        $version = $installed[0].Name
+    }
+    $target = Join-Path $moduleRoot $version
+
+    # A running shell keeps W10k.Core.dll mapped and gitstatusd.exe open, so Windows refuses to
+    # overwrite them; removing the directory first half-deletes the install and then fails. The
+    # lock is therefore checked before anything is touched.
+    $inUse = @()
+    if (Test-Path $target) {
+        foreach ($relative in 'W10k.Core.dll', 'gitstatusd\usr\bin\gitstatusd.exe') {
+            $lockedFile = Join-Path $target $relative
+            if (Test-W10kFileLocked $lockedFile) { $inUse += $relative }
+        }
+    }
 
     Write-Step "Installing W10k $version"
-    if ((Test-Path $target) -and -not $Force) {
+    if ($current) {
+        $target = $current.FullName
+        $version = $current.Name
+        Write-Ok "already up to date at $target"
+    }
+    elseif ((Test-Path $target) -and -not $Force) {
         Write-Warn "already present at $target (use -Force to reinstall)"
+    }
+    elseif ($inUse.Count -gt 0) {
+        # A different build goes side by side as the next patch version, so the running copy is
+        # never mixed with new files and no shell has to be closed first.
+        $version = Get-W10kNextVersion -Parent $moduleRoot -Version $version
+        $target = Join-Path $moduleRoot $version
+        New-Item -ItemType Directory -Force -Path $target | Out-Null
+        Copy-Item -Recurse -Force (Join-Path $ModuleSource '*') $target
+        Set-W10kManifestVersion -Path (Join-Path $target 'W10k.psd1') -Version $version
+        Write-Warn ("{0} is in use; installed side by side as {1} and left the running copy untouched" -f ($inUse -join ', '), $version)
+        Write-Ok "copied to $target"
     }
     else {
         # A running shell keeps W10k.Core.dll and gitstatusd.exe open, so a plain replace fails.
@@ -195,6 +311,10 @@ try {
             $note = if ($skipped.Count -gt 0) { " (already identical, in use: $($skipped -join ', '))" } else { '' }
             Write-Ok "copied to $target$note"
         }
+        # The directory name is what Import-Module sorts on, so the manifest must advertise it.
+        if ($version -ne $manifestVersion) {
+            Set-W10kManifestVersion -Path (Join-Path $target 'W10k.psd1') -Version $version
+        }
     }
 
     $validated = Test-ModuleManifest (Join-Path $target 'W10k.psd1')
@@ -205,11 +325,21 @@ try {
     }
     Write-Ok 'W10k.Core.dll present'
 
+    $others = @(Get-ChildItem -Directory -LiteralPath (Join-Path $Destination 'W10k') -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -ne $version })
+    if ($others.Count -gt 0) {
+        Write-Host ('    note: other versions installed ({0}); they can be deleted once no shell uses them.' -f (($others | ForEach-Object Name | Sort-Object) -join ', ')) -ForegroundColor DarkGray
+    }
+
     # A font.face that is not installed makes Windows Terminal silently fall back to a font
     # without powerline glyphs, so the configured faces are checked against the real name table.
     Write-Step 'Checking fonts'
     try {
-        Add-Type -Path (Join-Path $target 'W10k.Core.dll') -ErrorAction Stop | Out-Null
+        # A shell that already imported W10k has the type loaded; Add-Type -Path on a side-by-side
+        # copy would fail as a duplicate assembly name and silently skip the whole font check.
+        if (-not ('W10k.SystemInfo.FontCatalog' -as [type])) {
+            Add-Type -Path (Join-Path $target 'W10k.Core.dll') -ErrorAction Stop | Out-Null
+        }
         $fonts = [W10k.SystemInfo.FontCatalog]::Installed()
         $nerd = @($fonts | Where-Object {
             ($_.Family -match 'Nerd|\bNF\b') -or ($_.TypographicFamily -and $_.TypographicFamily -match 'Nerd')
