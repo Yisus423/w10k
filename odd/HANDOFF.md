@@ -1,0 +1,57 @@
+# w10k handoff — next sessions (2026-12-16)
+
+State: branch `feat/w10k-v1`, HEAD `c50e046`, module version 0.3.1 (0.3.1 installed side-by-side; 0.3.0 shells keep running until restart). Unpushed commits exist; push/PR/merge stay user decisions. Current behavior specs live in `odd/tasks/w10k.md` (S1–S13, T1–T23, L1–L30). Worktree is clean apart from this untracked file.
+
+## Session 1 — Shell startup performance (done 2026-12-16, commit `296c580`)
+
+Result: `W10k.psm1` loads `W10k.Core.dll` with `[System.Reflection.Assembly]::LoadFrom` (guard: same-path re-import reuses it, a different copy in the session fails loudly) and `Enable-W10kTransient` returns early when transient is off and no handler was installed, so import no longer autoloads PSReadLine. See `odd/tasks/w10k.md` T21/L27.
+
+Correction to the earlier numbers: `Add-Type -Path` was ~16 ms warm (224 ms on the process's first call), not ~1.5 s. `Import-Module W10k` was ~365 ms; process-start-to-ready ~1020 ms (~600 ms of which is pwsh itself before the module runs). Fresh-shell medians (`pwsh -NoProfile -NonInteractive`, N=11): import 365 → 240 ms, start-to-ready 1020 → 874 ms. `dotnet test tests/W10k.Core.Tests`: 55/55. This user's profile calls `Set-PSReadLineOption` before importing W10k, so their interactive shell only gains the DLL-load part (~10 ms warm, ~100 ms cold).
+
+Installed 0.3.0: psm1/psd1 updated; `W10k.Core.dll` copy was refused because a running pwsh holds it (same C# source). Rerun `scripts/install.ps1 -Force -NoProfileImport` after closing all PowerShell windows to refresh the binary.
+
+Remaining warm W10k import cost: Engine.Start ~70 ms, W10kConfig.Load ~42 ms, glyph check ~17 ms, manifest+parse ~100 ms. Most of the profile startup is still `Terminal-Icons` (~1.8 s) and `zoxide` (~0.85 s); ask before touching.
+
+## Preset parity (done 2026-12-16, commit `ceaa2ba`)
+
+Classic is now a shared dark-gray powerline ribbon (#444444) with colored text, U+E0B1 subseparators and one closing arrow; Rainbow is a blue dir block + ONE semantic VCS block (green clean/untracked-only, yellow modified/conflicted) + yellow duration block, with seamless arrows on the next block background; right-prompt duration is a left-capped block in both presets. Palette matches p10k xterm colors for Classic and the active Windows Terminal Ayu Gold scheme for Rainbow. 63/63 tests. See `odd/tasks/w10k.md` T22/L28. Honest gap: duration text remains `(Nms)` per S7, not p10k's seconds format. Installed module needs `scripts/install.ps1 -Force -NoProfileImport` after closing shells if you want the DLL refreshed.
+
+## 0.3.1 install note (2026-12-16)
+
+The old 0.3.0 DLL was locked by the Herdr shell and the Windows Terminal shell, both with W10k imported, so `install.ps1 -Force` could not overwrite it. Bumped the manifest to 0.3.1 and installed side-by-side into `W10k\0.3.1`; no shell was closed. New shells load 0.3.1 automatically (highest version); current shells stay on 0.3.0 until restarted. OneDrive is not the cause: module files are local `Archive`, and import timings were ~916 ms OneDrive vs ~980 ms local in 5 noisy fresh processes; rendering is in-memory. See `odd/tasks/w10k.md` L29.
+
+## Installer lock handling (done 2026-12-16, commit `c50e046`)
+
+`install.ps1` no longer fails with `could not replace W10k.Core.dll (... being used by another process)` when a shell holds the installed module. It probes `W10k.Core.dll` and `gitstatusd\usr\bin\gitstatusd.exe` with `FileAccess::Read` + `FileShare::None` before touching anything, reports `already up to date` when the highest installed version already holds this build (tree compared by relative path + SHA256, manifest `ModuleVersion` line ignored), and otherwise copies side by side as the next patch version and rewrites the copied manifest's version. The target is `max(manifest version, highest installed version)` so a newer build can never be shadowed by a higher-numbered older directory (an independent verifier found that bug in the first version). The font check reuses an already-loaded `W10k.SystemInfo.FontCatalog`, so running the installer from a shell that has W10k imported no longer skips the whole font block. Evidence in `odd/tasks/w10k.md` T23/L30; the durable Pester suite is still backlog R3-2.
+
+## Session 2 — Configuration redesign (env vars, extensible)
+
+Why: user calls the current config "horrible": a single JSON blob, not extensible like tide/p10k.
+
+Current state:
+- `src/W10k.Core/W10kConfig.cs` has `Version`, `Preset` (Lean/Classic/Rainbow/Pure), `Separator` (Nerd/Ascii), `TwoLine`, `TransientPrompt`, `RightPrompt`, `DurationThresholdMs`, `WaitBudgetMs`.
+- Stored as JSON at `~/.config/w10k/w10k.json`; `W10K_CONFIG_PATH` overrides the path; malformed/missing file falls back to defaults; `w10k configure` saves it.
+- `SPEC.md` mentions configurable `LeftSegments`/`RightSegments` and says `w10k configure` generates `~/.config/w10k/w10k.json`; update spec if storage changes.
+
+User direction (not yet designed or approved): environment-variable-driven configuration (Tide-like) and extensibility instead of one JSON blob.
+
+Decisions for that session:
+- Environment-variable naming scheme and precedence (env vs file vs profile values).
+- What persists, and what `w10k configure` writes.
+- Extensibility model: custom segments / left and right segment lists, and how users add them.
+- Backward compatibility and migration for existing `w10k.json` / `W10K_CONFIG_PATH`.
+- Inspect local references: `C:\Users\jesus\proyectos\tide` and `C:\Users\jesus\proyectos\powerlevel10k`.
+- Preserve `w10k configure` UX and `-h` on every CLI.
+
+## Backlog (native-review follow-ups, not started)
+
+- Staging/rollback for partial install copies (`scripts/install.ps1`, R4-1 deeper half).
+- Deduplicate startup discovery between module (`w10k doctor`) and installer (R2/R3-5).
+- Automated Pester tests for startup discovery (R3-2).
+- Review lineage `review-a8510ee63a4a66f9` is stuck at `targeted_validation_required` (OpenCode relay refused the validator role twice). Review never blocks delivery; releasing authority needs maintainer/user authorization. Do not re-run that ceremony.
+- Latest commits `cba2b43` and `150ee73` were assessed medium/`under_budget` (no native review due).
+
+## Starter prompts
+
+- Session 1: "Read odd/HANDOFF.md Session 1. Measure and fix pwsh startup for W10k: replace the slow Add-Type DLL loading if safe, verify tests, and report measured before/after. Keep scope to startup performance."
+- Session 2: "Read odd/HANDOFF.md Session 2. Design the environment-variable-driven, extensible config for w10k; inspect the local tide/p10k clones; propose the design and get my approval before coding."
