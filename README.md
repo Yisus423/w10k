@@ -40,7 +40,7 @@ w10k doctor -Fix   # add the missing startup import and set UTF-8 output
 ## Configure
 
 ```pwsh
-w10k configure   # wizard: font/glyphs, style, height, transient, right prompt, time
+w10k configure   # wizard: font/glyphs, style, colors, height, transient, right prompt, time
 w10k status      # current settings and cache size
 ```
 
@@ -51,11 +51,12 @@ and `tide configure`:
 | --- | --- |
 | 1 | does this look like a diamond? (no -> ASCII) |
 | 2 | Lean / Classic / Rainbow / Pure |
-| 3 | one line / two lines |
-| 4 | transient prompt |
-| 5 | duration at the right edge |
-| 6 | current time: No / 12-hour / 24-hour |
-| 7 | overwrite the config or print it |
+| 3 | prompt colors: TrueColor (24-bit) / 256 colors |
+| 4 | one line / two lines |
+| 5 | transient prompt |
+| 6 | duration at the right edge |
+| 7 | current time: No / 12-hour / 24-hour |
+| 8 | overwrite the config or print it |
 
 Keys: `1..4` pick, `y`/`n` answer, `r` restarts, `q` quits, `Esc` quits.
 Settings live in `~/.config/w10k/w10k.json` (override with `W10K_CONFIG_PATH`).
@@ -87,8 +88,11 @@ it supports:
   palettes already use cube levels, so they map to their exact indices.
 
 `W10K_COLOR_MODE` forces a mode: `truecolor` or `256`. It is read when the
-module imports and on every configuration apply. `w10k doctor` prints the
-resolved mode and where it came from. Theme overrides (such as the Ayu Gold
+module imports and on every configuration apply. The wizard's step 3
+**Prompt colors** (p10k's `Prompt Colors`) saves `ColorMode` in the config:
+`Auto` (terminal detection, the default), `TrueColor` or `Ansi256`.
+Precedence is `W10K_COLOR_MODE`, then a non-`Auto` `ColorMode`, then terminal
+detection. `w10k doctor` prints the resolved mode and where it came from. Theme overrides (such as the Ayu Gold
 scheme) belong in your own dotfiles, through the environment-variable
 configuration described below - they are not baked into the presets.
 

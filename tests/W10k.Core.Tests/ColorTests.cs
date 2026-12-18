@@ -132,4 +132,13 @@ public class ColorTests
     [InlineData("bogus", null, null, null, "wt-session", ColorMode.TrueColor)]
     public void ColorSupport_ResolvesFromEnvironment(string? forced, string? colorTerm, string? term, string? termProgram, string? wtSession, ColorMode expected)
         => Assert.Equal(expected, ColorSupport.Resolve(forced, colorTerm, term, termProgram, wtSession));
+
+    [Theory]
+    [InlineData(ColorPreference.TrueColor, null, null, "xterm-256color", null, null, ColorMode.TrueColor)]
+    [InlineData(ColorPreference.Ansi256, null, null, "xterm-256color", null, "wt-session", ColorMode.Ansi256)]
+    [InlineData(ColorPreference.Auto, null, null, "xterm-256color", null, "wt-session", ColorMode.TrueColor)]
+    [InlineData(ColorPreference.Ansi256, "truecolor", null, "xterm-256color", null, null, ColorMode.TrueColor)]
+    [InlineData(ColorPreference.TrueColor, "256", null, "xterm-256color", null, null, ColorMode.Ansi256)]
+    public void ColorSupport_PromptColorsPreference_ThenEnvForces(ColorPreference pref, string? forced, string? colorTerm, string? term, string? termProgram, string? wtSession, ColorMode expected)
+        => Assert.Equal(expected, ColorSupport.Resolve(pref, forced, colorTerm, term, termProgram, wtSession));
 }

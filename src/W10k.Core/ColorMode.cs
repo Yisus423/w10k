@@ -21,25 +21,49 @@ public static class ColorSupport
 
     /// <summary>Pure resolver: the environment values in, the mode out (testable without env).</summary>
     public static ColorMode Resolve(string? forced, string? colorTerm, string? term, string? termProgram, string? wtSession)
-    {
-        if (!string.IsNullOrWhiteSpace(forced))
-        {
-            switch (forced.Trim().ToLowerInvariant())
-            {
-                case "truecolor":
-                case "true-color":
-                case "24bit":
-                case "24-bit":
-                    return ColorMode.TrueColor;
-                case "256":
-                case "256color":
-                case "256-color":
-                case "ansi256":
-                    return ColorMode.Ansi256;
-                // Any other value is a typo: fall through to detection instead of failing the prompt.
-            }
-        }
+        => TryForced(forced, out ColorMode mode) ? mode : DetectFrom(colorTerm, term, termProgram, wtSession);
 
+    /// <summary>
+    /// Resolves with the saved preference (p10k's Prompt Colors): an explicit value in
+    /// W10K_COLOR_MODE wins, then a non-Auto configured mode, then terminal detection.
+    /// </summary>
+    public static ColorMode Resolve(ColorPreference preference, string? forced, string? colorTerm, string? term, string? termProgram, string? wtSession)
+    {
+        if (TryForced(forced, out ColorMode forcedMode)) return forcedMode;
+        return preference switch
+        {
+            ColorPreference.TrueColor => ColorMode.TrueColor,
+            ColorPreference.Ansi256 => ColorMode.Ansi256,
+            _ => DetectFrom(colorTerm, term, termProgram, wtSession),
+        };
+    }
+
+    private static bool TryForced(string? forced, out ColorMode mode)
+    {
+        mode = default;
+        if (string.IsNullOrWhiteSpace(forced)) return false;
+        switch (forced.Trim().ToLowerInvariant())
+        {
+            case "truecolor":
+            case "true-color":
+            case "24bit":
+            case "24-bit":
+                mode = ColorMode.TrueColor;
+                return true;
+            case "256":
+            case "256color":
+            case "256-color":
+            case "ansi256":
+                mode = ColorMode.Ansi256;
+                return true;
+            // Any other value is a typo: fall through to the preference or detection.
+            default:
+                return false;
+        }
+    }
+
+    private static ColorMode DetectFrom(string? colorTerm, string? term, string? termProgram, string? wtSession)
+    {
         if (MentionsTrueColor(colorTerm) || MentionsTrueColor(term)) return ColorMode.TrueColor;
         // Windows Terminal always renders 24-bit color and sets WT_SESSION in every tab.
         if (!string.IsNullOrEmpty(wtSession)) return ColorMode.TrueColor;
@@ -58,7 +82,8 @@ public static class ColorSupport
     }
 
     /// <summary>Reads the current environment and resolves the color mode.</summary>
-    public static ColorMode Detect() => Resolve(
+    public static ColorMode Detect(ColorPreference preference = ColorPreference.Auto) => Resolve(
+        preference,
         Environment.GetEnvironmentVariable(EnvVar),
         Environment.GetEnvironmentVariable("COLORTERM"),
         Environment.GetEnvironmentVariable("TERM"),

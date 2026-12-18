@@ -9,6 +9,9 @@ public enum PromptSeparator { Nerd, Ascii }
 /// <summary>Current time shown in the prompt (S15): off, or 12/24-hour like p10k's ask_time.</summary>
 public enum TimeFormat { None, Hour12, Hour24 }
 
+/// <summary>Prompt color depth preference (S16): auto-detect, or force a mode like p10k's Prompt Colors.</summary>
+public enum ColorPreference { Auto, TrueColor, Ansi256 }
+
 /// <summary>
 /// User configuration (S8). Persisted as JSON at ~/.config/w10k/w10k.json.
 /// Loading is forgiving: a missing or malformed file yields the defaults.
@@ -30,6 +33,7 @@ public sealed class W10kConfig
     public bool TransientPrompt { get; set; }
     public bool RightPrompt { get; set; }
     public TimeFormat TimeFormat { get; set; } = TimeFormat.None;
+    public ColorPreference ColorMode { get; set; } = ColorPreference.Auto;
     public int DurationThresholdMs { get; set; } = 2000;
     public int WaitBudgetMs { get; set; } = 50;
 

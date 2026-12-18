@@ -60,19 +60,22 @@ func main() {
 	dump(emu, "Q2 style (preview per option)")
 
 	send(emu, "3", 900)
-	dump(emu, "Q3 height (one line)")
+	dump(emu, "Q3 prompt colors (TrueColor)")
+
+	send(emu, "1", 900)
+	dump(emu, "Q4 height (one line)")
 
 	send(emu, "1", 800)
-	dump(emu, "Q4 transient")
+	dump(emu, "Q5 transient")
 
 	send(emu, "y", 800)
-	dump(emu, "Q5 right prompt")
+	dump(emu, "Q6 right prompt")
 
 	send(emu, "y", 900)
-	dump(emu, "Q6 time (24-hour)")
+	dump(emu, "Q7 time (24-hour)")
 
 	send(emu, "2", 900)
-	dump(emu, "Q7 finish")
+	dump(emu, "Q8 finish")
 
 	send(emu, "y", 1200)
 	dump(emu, "saved")

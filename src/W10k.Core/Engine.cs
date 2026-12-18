@@ -81,7 +81,7 @@ public sealed class Engine : IDisposable
         WaitBudgetMs = Config.WaitBudgetMs;
         // An explicit mode (tests, embedders) wins; otherwise W10K_COLOR_MODE is read on every
         // apply, so a configuration change picks up an enabled override.
-        _style = PromptStyle.ForPreset(Config.Preset, Config.Separator, _colorMode ?? ColorSupport.Detect());
+        _style = PromptStyle.ForPreset(Config.Preset, Config.Separator, _colorMode ?? ColorSupport.Detect(Config.ColorMode));
     }
 
     /// <summary>Seeds the in-memory cache with the persisted status (stale, fallback only).</summary>

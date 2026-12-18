@@ -1,6 +1,6 @@
 # w10k handoff — next sessions (2026-12-16)
 
-State: branch `feat/w10k-v1`, HEAD: tip of `feat/w10k-v1`, module version 0.3.6 (0.3.6 installed side-by-side; older shells keep running until restart). Unpushed commits exist; push/PR/merge stay user decisions. Current behavior specs live in `odd/tasks/w10k.md` (S1–S15, T1–T30, L1–L37). Worktree is clean apart from this untracked file.
+State: branch `feat/w10k-v1`, HEAD: tip of `feat/w10k-v1`, module version 0.3.7 (0.3.7 installed side-by-side; older shells keep running until restart). Unpushed commits exist; push/PR/merge stay user decisions. Current behavior specs live in `odd/tasks/w10k.md` (S1–S16, T1–T31, L1–L38). Worktree is clean apart from this untracked file.
 
 ## Session 1 — Shell startup performance (done 2026-12-16, commit `296c580`)
 
@@ -44,12 +44,19 @@ The old 0.3.0 DLL was locked by the Herdr shell and the Windows Terminal shell, 
 - Preset time colors from p10k: Lean/Classic xterm 66 (#5f8787), Rainbow light block (#dddddd with dark text), Pure grey (#9e9e9e).
 - Evidence: 90/90 C# tests (new time cases in Config/Segments/Color tests), `tests/time-sim.ps1` PASS (off/24h/12h piped ConsoleHost), colors/duration sims still PASS. See `odd/tasks/w10k.md` T30/L37.
 
+## Prompt colors wizard step (done 2026-12-18)
+
+- User: p10k's wizard also has the prompt-colors choice; checked the clone: `internal/wizard.zsh` `ask_color_scheme` (lines 960-1004) asks "Prompt Colors" with `(1) 256 colors.` / `(2) 8 colors.` for Lean (Pure gets Original/Snazzy; Classic asks Prompt Color).
+- w10k wizard step 3 **Prompt Colors** (right after style, before height): `(1) TrueColor (24-bit).` / `(2) 256 colors.`, each with its live preview. Steps 4-8: height, transient, right prompt, time, finish.
+- `W10kConfig.ColorMode` is `ColorPreference`: `Auto` (default), `TrueColor`, `Ansi256` (serialized by name). `ColorSupport.Resolve(ColorPreference, forced, ...)` / `Detect(preference)`: `W10K_COLOR_MODE` env force, then non-Auto config, then terminal detection. `w10k doctor` prints source `W10K_COLOR_MODE=...`, `config=<pref>` or `auto`.
+- Evidence: 96/96 C# tests (new ColorTests preference theory + ConfigTests round-trip/default/name), `tests/colors-sim.ps1` 6 cases PASS (new: config TrueColor over TERM, config Ansi256 over WT), time/duration sims PASS; ConPTY wizard run shows step 3 previews and saved JSON `"ColorMode": "TrueColor"`. See `odd/tasks/w10k.md` T31/L38.
+
 ## Session 2 — Configuration redesign (env vars, extensible)
 
 Why: user calls the current config "horrible": a single JSON blob, not extensible like tide/p10k.
 
 Current state:
-- `src/W10k.Core/W10kConfig.cs` has `Version`, `Preset` (Lean/Classic/Rainbow/Pure), `Separator` (Nerd/Ascii), `TwoLine`, `TransientPrompt`, `RightPrompt`, `DurationThresholdMs`, `WaitBudgetMs`.
+- `src/W10k.Core/W10kConfig.cs` has `Version`, `Preset` (Lean/Classic/Rainbow/Pure), `Separator` (Nerd/Ascii), `TwoLine`, `TransientPrompt`, `RightPrompt`, `TimeFormat` (None/Hour12/Hour24), `ColorMode` (Auto/TrueColor/Ansi256), `DurationThresholdMs`, `WaitBudgetMs`.
 - Stored as JSON at `~/.config/w10k/w10k.json`; `W10K_CONFIG_PATH` overrides the path; malformed/missing file falls back to defaults; `w10k configure` saves it.
 - `SPEC.md` mentions configurable `LeftSegments`/`RightSegments` and says `w10k configure` generates `~/.config/w10k/w10k.json`; update spec if storage changes.
 
@@ -70,7 +77,7 @@ User's release list (2026-12-17); the same items are documented in README "Befor
 1. **Environment-variable configuration + extensible segments + theme colors.** Session 2 below; personal palettes (Ayu) live in the user's dotfiles, not the presets; keep the JSON as a migration path only.
 2. **CI or a disposable Windows environment.** Install from scratch and run the C# suite, the installer simulations and the piped prompt scripts, so a release cannot depend on this machine's fonts, encoding or shell setup. This absorbs backlog R3-2 (durable Pester tests).
 
-Done: 256-color output mode (0.3.5) and current time segment + wizard step (0.3.6), see above.
+Done: 256-color output mode (0.3.5), current time segment + wizard step (0.3.6) and prompt-colors wizard step + ColorMode config (0.3.7), see above.
 ## Backlog (native-review follow-ups, not started)
 
 - Staging/rollback for partial install copies (`scripts/install.ps1`, R4-1 deeper half).

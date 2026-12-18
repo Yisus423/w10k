@@ -142,11 +142,12 @@ Every option shows its own live preview. One key picks; no Enter needed.
 Steps:
   1  font and glyphs  "does this look like a diamond?"  (No -> ASCII)
   2  style            Lean | Classic | Rainbow | Pure
-  3  height           one line | two lines
-  4  transient        collapse the previous command line
-  5  right prompt     command duration at the right edge
-  6  time             current time: No | 12-hour | 24-hour
-  7  finish           overwrite the config or print it
+  3  prompt colors    TrueColor (24-bit) | 256 colors (p10k's Prompt Colors)
+  4  height           one line | two lines
+  5  transient        collapse the previous command line
+  6  right prompt     command duration at the right edge
+  7  time             current time: No | 12-hour | 24-hour
+  8  finish           overwrite the config or print it
 
 Saved to ~/.config/w10k/w10k.json
 '@
@@ -296,7 +297,21 @@ function script:Invoke-W10kConfigure {
                 $cfg.Preset = [W10k.PromptPreset]@('Lean', 'Classic', 'Rainbow', 'Pure')[[int]$ans - 1]
                 $script:engine.ApplyConfig($cfg)
 
-                # 3. Height. Pure forces a single empty line, so it never asks.
+                # 3. Prompt colors. p10k's Prompt Colors: 256 colors / 8 colors; w10k emits
+                # TrueColor (24-bit) or xterm 256-color SGR. Previews show each depth.
+                Write-W10kTitle 'Prompt Colors'
+                $c = $cfg.Clone(); $c.ColorMode = [W10k.ColorPreference]::TrueColor
+                Write-W10kOption '1' 'TrueColor (24-bit).' $c
+                $c = $cfg.Clone(); $c.ColorMode = [W10k.ColorPreference]::Ansi256
+                Write-W10kOption '2' '256 colors.' $c
+                $ans = Read-W10kMenu '12'
+                if ($ans -eq 'q') { throw 'quit' }
+                if ($ans -eq 'r') { throw 'restart' }
+                if ($ans -eq '1') { $cfg.ColorMode = [W10k.ColorPreference]::TrueColor }
+                else { $cfg.ColorMode = [W10k.ColorPreference]::Ansi256 }
+                $script:engine.ApplyConfig($cfg)
+
+                # 4. Height. Pure forces a single empty line, so it never asks.
                 if ($cfg.Preset -eq [W10k.PromptPreset]::Pure) {
                     $cfg.TwoLine = $false
                 }
@@ -313,7 +328,7 @@ function script:Invoke-W10kConfigure {
                     $script:engine.ApplyConfig($cfg)
                 }
 
-                # 4. Transient prompt.
+                # 5. Transient prompt.
                 Write-W10kTitle 'Enable Transient Prompt?'
                 $c = $cfg.Clone(); $c.TransientPrompt = $true
                 Write-W10kOption 'y' 'Yes, collapse the previous command line.' $c -Transient
@@ -325,7 +340,7 @@ function script:Invoke-W10kConfigure {
                 $cfg.TransientPrompt = ($ans -eq 'y')
                 $script:engine.ApplyConfig($cfg)
 
-                # 5. Right prompt. Pure hides the duration by design, so the toggle would be a no-op.
+                # 6. Right prompt. Pure hides the duration by design, so the toggle would be a no-op.
                 if ($cfg.Preset -eq [W10k.PromptPreset]::Pure) {
                     $cfg.RightPrompt = $false
                 }
@@ -342,7 +357,7 @@ function script:Invoke-W10kConfigure {
                     $script:engine.ApplyConfig($cfg)
                 }
 
-                # 6. Current time. p10k asks this too: No / 12-hour / 24-hour.
+                # 7. Current time. p10k asks this too: No / 12-hour / 24-hour.
                 Write-W10kTitle 'Show Current Time?'
                 $c = $cfg.Clone(); $c.TimeFormat = [W10k.TimeFormat]::None
                 Write-W10kOption 'n' 'No.' $c
@@ -360,7 +375,7 @@ function script:Invoke-W10kConfigure {
                 }
                 $script:engine.ApplyConfig($cfg)
 
-                # 7. Finish.
+                # 8. Finish.
                 Write-W10kTitle 'Finish'
                 Write-Host '  (y)  Overwrite your current w10k config.' -ForegroundColor White
                 Write-Host ''
@@ -597,8 +612,10 @@ function script:Invoke-W10kDoctor {
         Write-W10kCheck 'encoding' 'could not read the console output encoding' 'warn'
     }
 
-    $colorMode = [W10k.ColorSupport]::Detect()
-    $colorSource = if ($env:W10K_COLOR_MODE) { 'W10K_COLOR_MODE=' + $env:W10K_COLOR_MODE } else { 'auto' }
+    $colorMode = [W10k.ColorSupport]::Detect([W10k.ColorPreference]$script:config.ColorMode)
+    $colorSource = if ($env:W10K_COLOR_MODE) { 'W10K_COLOR_MODE=' + $env:W10K_COLOR_MODE }
+        elseif ($script:config.ColorMode -ne [W10k.ColorPreference]::Auto) { 'config=' + $script:config.ColorMode }
+        else { 'auto' }
     Write-W10kCheck 'colors' ('{0} ({1})' -f $colorMode, $colorSource) 'ok'
 
     # Windows Terminal silently falls back when font.face is not an installed family, which is

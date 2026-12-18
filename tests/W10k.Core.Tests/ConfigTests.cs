@@ -20,6 +20,7 @@ public class ConfigTests
         Assert.False(cfg.TransientPrompt);
         Assert.False(cfg.RightPrompt);
         Assert.Equal(TimeFormat.None, cfg.TimeFormat);
+        Assert.Equal(ColorPreference.Auto, cfg.ColorMode);
         Assert.Equal(2000, cfg.DurationThresholdMs);
         Assert.Equal(50, cfg.WaitBudgetMs);
     }
@@ -38,6 +39,7 @@ public class ConfigTests
                 TransientPrompt = true,
                 RightPrompt = true,
                 TimeFormat = TimeFormat.Hour12,
+                ColorMode = ColorPreference.Ansi256,
                 DurationThresholdMs = 3000,
                 WaitBudgetMs = 80,
             };
@@ -51,6 +53,7 @@ public class ConfigTests
             Assert.True(loaded.TransientPrompt);
             Assert.True(loaded.RightPrompt);
             Assert.Equal(TimeFormat.Hour12, loaded.TimeFormat);
+            Assert.Equal(ColorPreference.Ansi256, loaded.ColorMode);
             Assert.Equal(3000, loaded.DurationThresholdMs);
             Assert.Equal(80, loaded.WaitBudgetMs);
         }
@@ -66,6 +69,19 @@ public class ConfigTests
             new W10kConfig { Preset = PromptPreset.Rainbow }.Save(path);
             string json = File.ReadAllText(path);
             Assert.Contains("\"Rainbow\"", json);
+        }
+        finally { if (File.Exists(path)) File.Delete(path); }
+    }
+
+    [Fact]
+    public void ColorMode_RoundTripsAndWritesName()
+    {
+        string path = TempPath();
+        try
+        {
+            new W10kConfig { ColorMode = ColorPreference.TrueColor }.Save(path);
+            Assert.Contains("\"ColorMode\": \"TrueColor\"", File.ReadAllText(path));
+            Assert.Equal(ColorPreference.TrueColor, W10kConfig.Load(path).ColorMode);
         }
         finally { if (File.Exists(path)) File.Delete(path); }
     }
