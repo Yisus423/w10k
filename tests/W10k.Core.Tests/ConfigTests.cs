@@ -116,7 +116,7 @@ public class ConfigTests
         try
         {
             string s = eng.RenderPreview(20);
-            Assert.DoesNotContain("3200ms", s);
+            Assert.DoesNotContain("3s", s);
         }
         finally { eng.Dispose(); if (File.Exists(cache)) File.Delete(cache); }
     }
@@ -134,11 +134,11 @@ public class ConfigTests
             // The command follows the sign, not the right prompt.
             int sign = plain.IndexOf('\u276f');
             int cmd = plain.IndexOf("git status --short");
-            int dur = plain.IndexOf("3200ms");
+            int dur = plain.IndexOf("3s");
             Assert.True(sign >= 0 && cmd > sign, "command must come after the sign");
             Assert.True(dur > cmd, "right prompt must come after the command");
             Assert.True(Ansi.VisibleLength(s) <= 100, $"visible {Ansi.VisibleLength(s)} > 100");
-            Assert.DoesNotContain("3200ms)", plain.Substring(cmd, dur - cmd));
+            Assert.DoesNotContain("3s)", plain.Substring(cmd, dur - cmd));
         }
         finally { eng.Dispose(); if (File.Exists(cache)) File.Delete(cache); }
     }
@@ -152,7 +152,7 @@ public class ConfigTests
         try
         {
             string s = eng.RenderPreview(80);
-            Assert.Contains("3200ms", s);
+            Assert.Contains("3s", s);
             Assert.True(Ansi.VisibleLength(s) <= 80, $"visible {Ansi.VisibleLength(s)} > 80");
         }
         finally { eng.Dispose(); if (File.Exists(cache)) File.Delete(cache); }
@@ -183,8 +183,8 @@ public class ConfigTests
         {
             // The right prompt only exists when there is room for it.
             string s = eng.RenderPreview(80);
-            Assert.Contains("3200ms", s);
-            int count = s.Split("3200ms").Length - 1;
+            Assert.Contains("3s", s);
+            int count = s.Split("3s").Length - 1;
             Assert.Equal(1, count);
         }
         finally
@@ -206,7 +206,7 @@ public class ConfigTests
             string plain = System.Text.RegularExpressions.Regex.Replace(s, "\x1b\\[[0-9;]*m", "");
             Assert.Contains("\x1b[48;2;89;194;255m", s);  // blue directory block
             Assert.Contains("\x1b[38;2;221;221;221m", s); // light path text
-            Assert.Contains("3200ms", plain);
+            Assert.Contains("3s", plain);
             Assert.Contains("\x1b[38;2;230;180;80m\uE0B2", s); // right duration block with left cap
             // Seamless transition: the directory arrow is drawn on the next block's yellow bg.
             Assert.Contains("\x1b[48;2;230;180;80m\x1b[38;2;89;194;255m\uE0B0", s);
@@ -287,17 +287,17 @@ public class ConfigTests
             string real = eng.Compose(ctx, 100, null, rightAtEdge: true);
             Assert.Contains(Ansi.SaveCursor, real, StringComparison.Ordinal);
             Assert.EndsWith(Ansi.RestoreCursor, real, StringComparison.Ordinal);
-            Assert.Contains("3200ms", real);
+            Assert.Contains("3s", real);
             Assert.Equal(100, Ansi.VisibleLength(real));
             int save = real.IndexOf(Ansi.SaveCursor, StringComparison.Ordinal);
-            int dur = real.IndexOf("3200ms", StringComparison.Ordinal);
+            int dur = real.IndexOf("3s", StringComparison.Ordinal);
             Assert.True(save >= 0 && dur > save, "right prompt must be drawn after the saved cursor");
 
             // Preview lays the right block out inline, without cursor movement.
             string preview = eng.Compose(ctx, 100, "git status");
             Assert.DoesNotContain(Ansi.SaveCursor, preview, StringComparison.Ordinal);
             Assert.DoesNotContain(Ansi.RestoreCursor, preview, StringComparison.Ordinal);
-            Assert.Contains("3200ms", preview);
+            Assert.Contains("3s", preview);
             Assert.True(Ansi.VisibleLength(preview) <= 100);
         }
         finally { eng.Dispose(); if (File.Exists(cache)) File.Delete(cache); }

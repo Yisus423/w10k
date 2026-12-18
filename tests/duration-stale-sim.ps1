@@ -23,10 +23,10 @@ function global:Get-History {
     [pscustomobject]@{ Id = $global:fakeId; Duration = [timespan]::FromMilliseconds($global:fakeMs) }
 }
 function Strip($s) { [regex]::Replace([string]$s, '\x1b\[[0-9;]*m', '') }
-$first = (Strip (prompt)) -match '\((\d+)ms\)'
-$empty = (Strip (prompt)) -match '\((\d+)ms\)'
+$first = (Strip (prompt)) -match '(\d+)s\b'
+$empty = (Strip (prompt)) -match '(\d+)s\b'
 $global:fakeId = 6
-$after = (Strip (prompt)) -match '\((\d+)ms\)'
+$after = (Strip (prompt)) -match '(\d+)s\b'
 "first=$first"
 "empty=$empty"
 "after=$after"

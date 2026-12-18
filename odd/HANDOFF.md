@@ -1,6 +1,6 @@
 # w10k handoff — next sessions (2026-12-16)
 
-State: branch `feat/w10k-v1`, HEAD pending, module version 0.3.3 (0.3.3 installed side-by-side; older shells keep running until restart). Unpushed commits exist; push/PR/merge stay user decisions. Current behavior specs live in `odd/tasks/w10k.md` (S1–S13, T1–T26, L1–L33). Worktree is clean apart from this untracked file.
+State: branch `feat/w10k-v1`, HEAD pending, module version 0.3.4 (0.3.4 installed side-by-side; older shells keep running until restart). Unpushed commits exist; push/PR/merge stay user decisions. Current behavior specs live in `odd/tasks/w10k.md` (S1–S13, T1–T27, L1–L34). Worktree is clean apart from this untracked file.
 
 ## Session 1 — Shell startup performance (done 2026-12-16, commit `296c580`)
 
@@ -26,7 +26,7 @@ The old 0.3.0 DLL was locked by the Herdr shell and the Windows Terminal shell, 
 
 ## Command duration fix (done 2026-12-17)
 
-`sleep 15` never showed a duration because `W10k.psm1`'s `global:prompt` never set `Engine.LastDurationMs`. The prompt now derives the duration from `Get-History -Count 1` (`Duration`) after capturing `$?` first, so the error sign keeps working. Checked by `tests/duration-sim.ps1` (piped ConsoleHost, prints `RESULT: PASS`). Module bumped to 0.3.2. Also fixed the right prompt cursor: the real prompt wraps the right block in DECSC/DECRC (`\x1b7`/`\x1b8`) so PSReadLine keeps the input origin after the left prompt (preview unchanged; 64/64 tests). Empty Enter no longer replays the previous duration: `Engine.SetHistory` ignores a repeated history id (`tests/duration-stale-sim.ps1`, 65/65 tests). See `odd/tasks/w10k.md` T24-T26/L31-L33.
+`sleep 15` never showed a duration because `W10k.psm1`'s `global:prompt` never set `Engine.LastDurationMs`. The prompt now derives the duration from `Get-History -Count 1` (`Duration`) after capturing `$?` first, so the error sign keeps working. Checked by `tests/duration-sim.ps1` (piped ConsoleHost, prints `RESULT: PASS`). Module bumped to 0.3.2. Also fixed the right prompt cursor: the real prompt wraps the right block in DECSC/DECRC (`\x1b7`/`\x1b8`) so PSReadLine keeps the input origin after the left prompt (preview unchanged; 64/64 tests). Empty Enter no longer replays the previous duration: `Engine.SetHistory` ignores a repeated history id (`tests/duration-stale-sim.ps1`, 65/65 tests). Duration text follows p10k/tide (`3s`, `1m 5s`, `1h 16m 7s`). See `odd/tasks/w10k.md` T24-T27/L31-L34.
 
 ## Session 2 — Configuration redesign (env vars, extensible)
 

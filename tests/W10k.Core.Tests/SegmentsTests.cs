@@ -151,10 +151,10 @@ public class SegmentsTests
         };
         string inline = new DurationSegment().Render(ctx)!;
         Assert.Contains("\x1b[48;2;230;180;80m", inline);
-        Assert.Contains("3200ms", Plain(inline));
+        Assert.Contains("3s", Plain(inline));
         string right = new DurationSegment().RenderRight(ctx)!;
         Assert.StartsWith("\x1b[38;2;230;180;80m\uE0B2", right);
-        Assert.Contains("3200ms", Plain(right));
+        Assert.Contains("3s", Plain(right));
     }
 
     [Fact]
@@ -168,7 +168,25 @@ public class SegmentsTests
     public void Duration_OnlyAboveThreshold()
     {
         Assert.Null(new DurationSegment().Render(new PromptContext { Cwd = "x", DurationMs = 1999, DurationThresholdMs = 2000 }));
-        Assert.Contains("2000ms", Plain(new DurationSegment().Render(new PromptContext { Cwd = "x", DurationMs = 2000, DurationThresholdMs = 2000 })!));
+        Assert.Contains("2s", Plain(new DurationSegment().Render(new PromptContext { Cwd = "x", DurationMs = 2000, DurationThresholdMs = 2000 })!));
+    }
+
+    [Fact]
+    public void Duration_FormatsLikeP10kAndTide()
+    {
+        // Rounded whole seconds with the units that carry value; no milliseconds, no parens.
+        Assert.Equal("3s", DurationSegment.Format(3200));
+        Assert.Equal("2s", DurationSegment.Format(2000));
+        Assert.Equal("5s", DurationSegment.Format(4567));
+        Assert.Equal("1m 5s", DurationSegment.Format(65000));
+        Assert.Equal("7m 37s", DurationSegment.Format(456700));
+        Assert.Equal("1h 0m 0s", DurationSegment.Format(3600000));
+        Assert.Equal("1h 16m 7s", DurationSegment.Format(4567000));
+        Assert.Equal("1d 1h 1m 1s", DurationSegment.Format(90061000));
+        string plain = Plain(new DurationSegment().Render(new PromptContext { Cwd = "x", DurationMs = 3200, DurationThresholdMs = 2000 })!);
+        Assert.DoesNotContain("ms", plain);
+        Assert.DoesNotContain("(", plain);
+        Assert.EndsWith(" 3s", plain);
     }
 
     [Fact]
