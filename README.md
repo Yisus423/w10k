@@ -88,6 +88,52 @@ Rainbow 7.7 us / 5.4 KB. Warm git status: gitstatusd ~60 ms vs `git status`
 ~127 ms on a mid-size repo. `scripts/bench-compare.ps1` reproduces this and
 compares against Oh My Posh / Starship when installed.
 
+## Command duration
+
+The duration of the last command comes from PowerShell's own history
+(`Get-History -Count 1`), so measuring it costs nothing extra. It is shown only
+when it reaches `DurationThresholdMs` (default 2000) and it is written the way
+p10k and Tide write it: rounded whole seconds with only the units that carry
+value.
+
+| elapsed | shown |
+| --- | --- |
+| 3.2 s | `3s` |
+| 65 s | `1m 5s` |
+| 4567 s | `1h 16m 7s` |
+| 90061 s | `1d 1h 1m 1s` |
+
+No milliseconds and no parentheses, so the number stays scannable at a glance.
+Pressing Enter on an empty line shows nothing: PowerShell adds no history entry,
+so there is no new duration to report instead of repeating the previous one.
+
+Placement: inline with the prompt, or at the right edge when `RightPrompt` is
+on. The right block is drawn with the cursor saved and restored (`DECSC`/`DECRC`)
+because PSReadLine takes the cursor position after the prompt as the input
+origin; without it you would type at the far right.
+
+Known limitation: p10k and Tide hide the right prompt as soon as the text you
+type reaches it. PSReadLine exposes no hook for that, so a long input line can
+overlap the right block. Everything else about it (colors, position, silence
+under the threshold) matches the references.
+
+Where it differs from them: Tide truncates seconds (`456700 ms` -> `7m 36s`)
+while p10k rounds (`7m 37s`); w10k follows p10k.
+
+## Before 1.0
+
+- **256-color output.** Only TrueColor SGR (`38;2;r;g;b` / `48;2;r;g;b`) is
+  emitted today. Add a 256-color mode for consoles that cannot do TrueColor.
+- **Environment-variable configuration.** Settings are a single JSON file
+  (`~/.config/w10k/w10k.json`). They should be driven by environment variables
+  (Tide-style) and be extensible (custom left/right segments), keeping the JSON
+  only as a migration path.
+- **Automated tests in a clean environment.** The C# suite and the piped
+  ConsoleHost scripts run on this machine, and the installer simulations live in
+  `%TEMP%`. Add CI (or a disposable Windows environment) that installs from
+  scratch and runs the suite, the installer checks and the prompt scripts, so a
+  release cannot depend on this machine's fonts, encoding or shell setup.
+
 ## Licenses
 
 W10k is MIT. `gitstatusd` and the MSYS2 runtime are bundled as separate

@@ -1,6 +1,6 @@
 # w10k handoff — next sessions (2026-12-16)
 
-State: branch `feat/w10k-v1`, HEAD pending, module version 0.3.4 (0.3.4 installed side-by-side; older shells keep running until restart). Unpushed commits exist; push/PR/merge stay user decisions. Current behavior specs live in `odd/tasks/w10k.md` (S1–S13, T1–T27, L1–L34). Worktree is clean apart from this untracked file.
+State: branch `feat/w10k-v1`, HEAD: tip of `feat/w10k-v1` (latest: `docs: document command duration behavior and the 1.0 release gaps`), module version 0.3.4 (0.3.4 installed side-by-side; older shells keep running until restart). Unpushed commits exist; push/PR/merge stay user decisions. Current behavior specs live in `odd/tasks/w10k.md` (S1–S13, T1–T28, L1–L35). Worktree is clean apart from this untracked file.
 
 ## Session 1 — Shell startup performance (done 2026-12-16, commit `296c580`)
 
@@ -47,6 +47,13 @@ Decisions for that session:
 - Inspect local references: `C:\Users\jesus\proyectos\tide` and `C:\Users\jesus\proyectos\powerlevel10k`.
 - Preserve `w10k configure` UX and `-h` on every CLI.
 
+## Release blockers (before 1.0)
+
+User's release list (2026-12-17); the same three items are documented in README "Before 1.0":
+
+1. **256-color output mode.** Only TrueColor SGR (`38;2;r;g;b` / `48;2;r;g;b`) is emitted today; add a 256-color fallback for consoles without TrueColor.
+2. **Environment-variable configuration + extensible segments.** Session 2 below; keep the JSON as a migration path only.
+3. **CI or a disposable Windows environment.** Install from scratch and run the C# suite, the installer simulations and the piped prompt scripts, so a release cannot depend on this machine's fonts, encoding or shell setup. This absorbs backlog R3-2 (durable Pester tests).
 ## Backlog (native-review follow-ups, not started)
 
 - Staging/rollback for partial install copies (`scripts/install.ps1`, R4-1 deeper half).
