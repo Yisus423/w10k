@@ -102,7 +102,26 @@ public sealed class Engine : IDisposable
     public bool TwoLine { get; set; }
     public bool Ascii { get; set; }
     public int DurationThresholdMs { get; set; } = 2000;
-    public long LastDurationMs { get; set; }
+
+    /// <summary>Duration of the command that just ran; set through <see cref="SetHistory"/>.</summary>
+    public long LastDurationMs { get; private set; }
+
+    private long _lastHistoryId;
+
+    /// <summary>
+    /// Records the last PowerShell history entry. Pressing Enter on an empty line adds no entry,
+    /// so a repeated id means no command ran and the previous duration must not be shown again.
+    /// </summary>
+    public void SetHistory(long historyId, long durationMs)
+    {
+        if (historyId > 0 && historyId == _lastHistoryId)
+        {
+            LastDurationMs = 0;
+            return;
+        }
+        if (historyId > 0) _lastHistoryId = historyId;
+        LastDurationMs = durationMs;
+    }
 
     public static Engine Start(string moduleRoot)
     {

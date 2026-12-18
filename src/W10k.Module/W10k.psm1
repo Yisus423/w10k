@@ -78,16 +78,22 @@ function script:Enable-W10kTransient([bool] $Enabled) {
 # S7: duration comes from PowerShell's own history timestamps for the command that just ran.
 # Get-History inside the prompt returns that command; the engine hides anything below
 # DurationThresholdMs and puts the duration on the right prompt when RightPrompt is on.
+# Enter on an empty line adds no history entry: the engine sees the same id and clears the
+# duration instead of showing the previous command's time again.
 function script:Set-W10kDuration {
+    $id = 0L
     $ms = 0L
     try {
         $last = Get-History -Count 1 -ErrorAction Stop
-        if ($last -and $last.Duration.TotalMilliseconds -gt 0) {
-            $ms = [long][Math]::Round($last.Duration.TotalMilliseconds)
+        if ($last) {
+            $id = [long]$last.Id
+            if ($last.Duration.TotalMilliseconds -gt 0) {
+                $ms = [long][Math]::Round($last.Duration.TotalMilliseconds)
+            }
         }
     }
     catch { }
-    $script:engine.LastDurationMs = $ms
+    $script:engine.SetHistory($id, $ms)
 }
 
 # PowerShell's location is the source of truth; Environment.CurrentDirectory can diverge.

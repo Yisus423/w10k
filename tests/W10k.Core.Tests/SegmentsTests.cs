@@ -172,6 +172,25 @@ public class SegmentsTests
     }
 
     [Fact]
+    public void Engine_SameHistoryEntryClearsDuration()
+    {
+        // Enter on an empty line adds no history entry: the same id must not replay the time.
+        string cache = Path.Combine(Path.GetTempPath(), "w10k-hist-" + Guid.NewGuid().ToString("N") + ".json");
+        using var eng = new Engine("unused-root", store: new StatusCacheStore(cache));
+        try
+        {
+            eng.SetHistory(7, 2216);
+            Assert.Equal(2216, eng.LastDurationMs);
+            eng.SetHistory(7, 2216);
+            Assert.Equal(0, eng.LastDurationMs);
+            eng.SetHistory(8, 1500);
+            Assert.Equal(1500, eng.LastDurationMs);
+            eng.SetHistory(0, 0);
+            Assert.Equal(0, eng.LastDurationMs);
+        }
+        finally { if (File.Exists(cache)) File.Delete(cache); }
+    }
+    [Fact]
     public void Status_OneLineTwoLineAndAscii()
     {
         Assert.StartsWith(" ", Plain(new StatusSegment().Render(new PromptContext { Cwd = "x", Success = true })!));
