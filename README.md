@@ -51,7 +51,7 @@ and `tide configure`:
 | --- | --- |
 | 1 | does this look like a diamond? (no -> ASCII) |
 | 2 | Lean / Classic / Rainbow / Pure |
-| 3 | prompt colors: TrueColor (24-bit) / 256 colors |
+| 3 | prompt colors: TrueColor (24-bit) / 256 colors / 8 colors |
 | 4 | one line / two lines |
 | 5 | transient prompt |
 | 6 | duration at the right edge |
@@ -86,11 +86,16 @@ it supports:
   the nearest entry of the 6x6x6 cube or the gray ramp (indices 16-255, never
   0-15, because those are your terminal's theme colors). The Lean and Classic
   palettes already use cube levels, so they map to their exact indices.
+- **8 colors** (`\e[3Xm` / `\e[4Xm`, basic ANSI) when picked in the wizard:
+  each palette role maps by hue to the terminal theme's own 8 colors (blue
+  directory, green clean, yellow dirty/duration, red conflict, cyan time). This
+  is p10k's "8 colors" look: because those colors come from your theme, it is
+  visibly different from the 24-bit and 256-color palettes.
 
-`W10K_COLOR_MODE` forces a mode: `truecolor` or `256`. It is read when the
-module imports and on every configuration apply. The wizard's step 3
+`W10K_COLOR_MODE` forces a mode: `truecolor`, `256` or `8`. It is read when
+the module imports and on every configuration apply. The wizard's step 3
 **Prompt colors** (p10k's `Prompt Colors`) saves `ColorMode` in the config:
-`Auto` (terminal detection, the default), `TrueColor` or `Ansi256`.
+`Auto` (terminal detection, the default), `TrueColor`, `Ansi256` or `Ansi8`.
 Precedence is `W10K_COLOR_MODE`, then a non-`Auto` `ColorMode`, then terminal
 detection. `w10k doctor` prints the resolved mode and where it came from. Theme overrides (such as the Ayu Gold
 scheme) belong in your own dotfiles, through the environment-variable

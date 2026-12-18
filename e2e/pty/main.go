@@ -60,9 +60,9 @@ func main() {
 	dump(emu, "Q2 style (preview per option)")
 
 	send(emu, "3", 900)
-	dump(emu, "Q3 prompt colors (TrueColor)")
+	dump(emu, "Q3 prompt colors (TrueColor/256/8)")
 
-	send(emu, "1", 900)
+	send(emu, "3", 900)
 	dump(emu, "Q4 height (one line)")
 
 	send(emu, "1", 800)

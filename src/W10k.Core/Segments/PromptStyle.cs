@@ -24,7 +24,7 @@ public sealed record PromptStyle(
     Rgb BlockText = default,
     Rgb DirBlockText = default)
 {
-    /// <summary>Color depth this style emits (S14): TrueColor SGR or xterm 256-color indices.</summary>
+    /// <summary>Color depth this style emits (S14/S17): TrueColor, xterm 256 indices or basic ANSI 8.</summary>
     public ColorMode Mode { get; init; } = ColorMode.TrueColor;
 
     private static readonly Rgb SubSeparator = new(0x94, 0x94, 0x94);
@@ -70,10 +70,20 @@ public sealed record PromptStyle(
     }
 
     /// <summary>Foreground SGR for a color in this style's color depth.</summary>
-    public string Fg(Rgb c) => Mode == ColorMode.Ansi256 ? Ansi.Fg256(Xterm256.Nearest(c)) : Ansi.Fg(c.R, c.G, c.B);
+    public string Fg(Rgb c) => Mode switch
+    {
+        ColorMode.Ansi256 => Ansi.Fg256(Xterm256.Nearest(c)),
+        ColorMode.Ansi8 => Ansi.Fg8(Ansi8.Nearest(c)),
+        _ => Ansi.Fg(c.R, c.G, c.B),
+    };
 
     /// <summary>Background SGR for a color in this style's color depth.</summary>
-    public string Bg(Rgb c) => Mode == ColorMode.Ansi256 ? Ansi.Bg256(Xterm256.Nearest(c)) : Ansi.Bg(c.R, c.G, c.B);
+    public string Bg(Rgb c) => Mode switch
+    {
+        ColorMode.Ansi256 => Ansi.Bg256(Xterm256.Nearest(c)),
+        ColorMode.Ansi8 => Ansi.Bg8(Ansi8.Nearest(c)),
+        _ => Ansi.Bg(c.R, c.G, c.B),
+    };
 
     /// <summary>True when powerline blocks share one ribbon background (Classic).</summary>
     public bool SharedBlock => SharedBackground.HasValue;
@@ -147,11 +157,11 @@ public sealed record PromptStyle(
             if (resetAt < 0) { sb.Append(prompt, i, prompt.Length - i); break; }
             sb.Append(prompt, i, resetAt - i);
             int p = resetAt + reset.Length;
-            int fgEnd = SgrEnd(prompt, p, "38");
+            int fgEnd = SgrEnd(prompt, p, foreground: true);
             bool arrow = fgEnd > 0 && fgEnd < prompt.Length && prompt[fgEnd] == SeparatorGlyph[0]
                 && string.CompareOrdinal(prompt, fgEnd + 1, reset, 0, reset.Length) == 0;
             int bgStart = fgEnd + 1 + reset.Length;
-            int bgEnd = arrow ? SgrEnd(prompt, bgStart, "48") : -1;
+            int bgEnd = arrow ? SgrEnd(prompt, bgStart, foreground: false) : -1;
             if (bgEnd > 0)
             {
                 // reset + fg(prev) + arrow + reset + bg(next)  ->  reset + bg(next) + fg(prev) + arrow + reset + bg(next)
@@ -168,15 +178,23 @@ public sealed record PromptStyle(
         return sb.ToString();
     }
 
-    /// <summary>End (exclusive) of a <c>\e[38;...m</c> / <c>\e[48;...m</c> SGR, or -1.</summary>
-    private static int SgrEnd(string text, int start, string kind)
+    /// <summary>
+    /// End (exclusive) of a foreground or background SGR, or -1. Recognizes TrueColor/256
+    /// (<c>\e[38;...m</c>, <c>\e[48;...m</c>) and basic 8-color (<c>\e[3Xm</c>, <c>\e[4Xm</c>).
+    /// </summary>
+    private static int SgrEnd(string text, int start, bool foreground)
     {
-        // Both depths start the same way: ESC [ 3 8 ; / ESC [ 4 8 ; — then 2;r;g;b or 5;n.
         if (start < 0 || start + 5 > text.Length) return -1;
         if (text[start] != Ansi.Esc || text[start + 1] != '[') return -1;
-        if (text[start + 2] != kind[0] || text[start + 3] != kind[1] || text[start + 4] != ';') return -1;
-        int end = text.IndexOf('m', start + 5);
-        return end >= 0 ? end + 1 : -1;
+        if (text[start + 2] != (foreground ? '3' : '4')) return -1;
+        if (text[start + 3] == '8' && text[start + 4] == ';')
+        {
+            int end = text.IndexOf('m', start + 5);
+            return end >= 0 ? end + 1 : -1;
+        }
+        if (text[start + 3] >= '0' && text[start + 3] <= '7' && text[start + 4] == 'm')
+            return start + 5;
+        return -1;
     }
 
     /// <summary>Closes a shared-background left ribbon with a real powerline end arrow.</summary>

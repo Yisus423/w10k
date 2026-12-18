@@ -1,6 +1,6 @@
 # w10k handoff — next sessions (2026-12-16)
 
-State: branch `feat/w10k-v1`, HEAD: tip of `feat/w10k-v1`, module version 0.3.7 (0.3.7 installed side-by-side; older shells keep running until restart). Unpushed commits exist; push/PR/merge stay user decisions. Current behavior specs live in `odd/tasks/w10k.md` (S1–S16, T1–T31, L1–L38). Worktree is clean apart from this untracked file.
+State: branch `feat/w10k-v1`, HEAD: tip of `feat/w10k-v1`, module version 0.3.8 (0.3.8 installed side-by-side; older shells keep running until restart). Unpushed commits exist; push/PR/merge stay user decisions. Current behavior specs live in `odd/tasks/w10k.md` (S1–S17, T1–T32, L1–L39). Worktree is clean apart from this untracked file.
 
 ## Session 1 — Shell startup performance (done 2026-12-16, commit `296c580`)
 
@@ -51,6 +51,13 @@ The old 0.3.0 DLL was locked by the Herdr shell and the Windows Terminal shell, 
 - `W10kConfig.ColorMode` is `ColorPreference`: `Auto` (default), `TrueColor`, `Ansi256` (serialized by name). `ColorSupport.Resolve(ColorPreference, forced, ...)` / `Detect(preference)`: `W10K_COLOR_MODE` env force, then non-Auto config, then terminal detection. `w10k doctor` prints source `W10K_COLOR_MODE=...`, `config=<pref>` or `auto`.
 - Evidence: 96/96 C# tests (new ColorTests preference theory + ConfigTests round-trip/default/name), `tests/colors-sim.ps1` 6 cases PASS (new: config TrueColor over TERM, config Ansi256 over WT), time/duration sims PASS; ConPTY wizard run shows step 3 previews and saved JSON `"ColorMode": "TrueColor"`. See `odd/tasks/w10k.md` T31/L38.
 
+## Prompt colors: visible 8-color option (done 2026-12-18)
+
+- User screenshots: p10k's Prompt Colors previews differ visibly (256 vs 8 colors), while w10k's TrueColor vs 256 previews looked identical because Lean/Classic/Pure palettes are exact xterm cube values, so 24-bit and 256-color SGR render the same pixels.
+- p10k's 8 colors is a different palette: `lean_8colors` maps roles to the theme's ANSI colors (blue dir, green clean, yellow duration, cyan time; frame color 2). w10k now has `ColorMode.Ansi8` (basic SGR `\e[3Xm`/`\e[4Xm`) and `Ansi8.Nearest(Rgb)` maps by hue/lightness to ANSI 0-7 (grey dark→0 else 7; red/yellow/green/cyan/blue/magenta buckets).
+- Wizard step 3 **Prompt Colors** now offers `(1) TrueColor (24-bit).` / `(2) 256 colors.` / `(3) 8 colors.`, each with a live preview; 8 colors looks like p10k's 8-color style. `ColorPreference.Ansi8` serialized by name; `W10K_COLOR_MODE=8` (also 8color/ansi8) forces it; precedence unchanged (env > non-Auto config > detection). `JoinTransitions`/`SgrEnd` understand basic SGR so Rainbow arrows stay seamless. `w10k doctor` shows `colors Ansi8 (config=Ansi8)`.
+- Evidence: 106/106 C# tests (new Ansi8 mapping, basic SGR style/render across presets, JoinTransitions in 8-color, ColorSupport Ansi8 rows, ConfigTests Ansi8 round-trip + RenderPreview); `tests/colors-sim.ps1` 8 cases PASS (new config Ansi8 over WT, env 8 over config TrueColor); time/duration sims PASS; ConPTY wizard run shows step 3's three previews and saves `"ColorMode": "Ansi8"`; installed 0.3.8 and probed installed module (help step 3, doctor source, prompts in 8/256/truecolor and env 8 override). See `odd/tasks/w10k.md` T32/L39.
+
 ## Session 2 — Configuration redesign (env vars, extensible)
 
 Why: user calls the current config "horrible": a single JSON blob, not extensible like tide/p10k.
@@ -77,7 +84,7 @@ User's release list (2026-12-17); the same items are documented in README "Befor
 1. **Environment-variable configuration + extensible segments + theme colors.** Session 2 below; personal palettes (Ayu) live in the user's dotfiles, not the presets; keep the JSON as a migration path only.
 2. **CI or a disposable Windows environment.** Install from scratch and run the C# suite, the installer simulations and the piped prompt scripts, so a release cannot depend on this machine's fonts, encoding or shell setup. This absorbs backlog R3-2 (durable Pester tests).
 
-Done: 256-color output mode (0.3.5), current time segment + wizard step (0.3.6) and prompt-colors wizard step + ColorMode config (0.3.7), see above.
+Done: 256-color output mode (0.3.5), current time segment + wizard step (0.3.6), prompt-colors wizard step + ColorMode config (0.3.7) and 8-color ANSI option (0.3.8), see above.
 ## Backlog (native-review follow-ups, not started)
 
 - Staging/rollback for partial install copies (`scripts/install.ps1`, R4-1 deeper half).

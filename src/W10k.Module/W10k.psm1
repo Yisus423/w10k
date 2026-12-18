@@ -142,7 +142,7 @@ Every option shows its own live preview. One key picks; no Enter needed.
 Steps:
   1  font and glyphs  "does this look like a diamond?"  (No -> ASCII)
   2  style            Lean | Classic | Rainbow | Pure
-  3  prompt colors    TrueColor (24-bit) | 256 colors (p10k's Prompt Colors)
+  3  prompt colors    TrueColor (24-bit) | 256 colors | 8 colors (p10k's Prompt Colors)
   4  height           one line | two lines
   5  transient        collapse the previous command line
   6  right prompt     command duration at the right edge
@@ -297,18 +297,24 @@ function script:Invoke-W10kConfigure {
                 $cfg.Preset = [W10k.PromptPreset]@('Lean', 'Classic', 'Rainbow', 'Pure')[[int]$ans - 1]
                 $script:engine.ApplyConfig($cfg)
 
-                # 3. Prompt colors. p10k's Prompt Colors: 256 colors / 8 colors; w10k emits
-                # TrueColor (24-bit) or xterm 256-color SGR. Previews show each depth.
+                # 3. Prompt colors. p10k's Prompt Colors asks 256 vs 8 colors. w10k can emit
+                # TrueColor (24-bit), xterm 256-color SGR and basic ANSI 8 colors (the terminal
+                # theme's own palette, visibly different like p10k's 8-color style).
                 Write-W10kTitle 'Prompt Colors'
                 $c = $cfg.Clone(); $c.ColorMode = [W10k.ColorPreference]::TrueColor
                 Write-W10kOption '1' 'TrueColor (24-bit).' $c
                 $c = $cfg.Clone(); $c.ColorMode = [W10k.ColorPreference]::Ansi256
                 Write-W10kOption '2' '256 colors.' $c
-                $ans = Read-W10kMenu '12'
+                $c = $cfg.Clone(); $c.ColorMode = [W10k.ColorPreference]::Ansi8
+                Write-W10kOption '3' '8 colors.' $c
+                $ans = Read-W10kMenu '123'
                 if ($ans -eq 'q') { throw 'quit' }
                 if ($ans -eq 'r') { throw 'restart' }
-                if ($ans -eq '1') { $cfg.ColorMode = [W10k.ColorPreference]::TrueColor }
-                else { $cfg.ColorMode = [W10k.ColorPreference]::Ansi256 }
+                switch ($ans) {
+                    '1' { $cfg.ColorMode = [W10k.ColorPreference]::TrueColor }
+                    '2' { $cfg.ColorMode = [W10k.ColorPreference]::Ansi256 }
+                    default { $cfg.ColorMode = [W10k.ColorPreference]::Ansi8 }
+                }
                 $script:engine.ApplyConfig($cfg)
 
                 # 4. Height. Pure forces a single empty line, so it never asks.

@@ -8,12 +8,16 @@ public enum ColorMode
 
     /// <summary>xterm 256-color SGR: <c>\e[38;5;n</c>, for consoles without TrueColor.</summary>
     Ansi256,
+
+    /// <summary>Basic ANSI SGR (30-37/40-47): the terminal theme's 8 colors, p10k's "8 colors".</summary>
+    Ansi8,
 }
 
 /// <summary>
 /// Decides which color depth to emit. TrueColor is only assumed when the terminal says it
-/// supports it; 256-color is the safe floor every modern console understands.
-/// <c>W10K_COLOR_MODE</c> forces a mode (truecolor | 256) for terminals that do not advertise it.
+/// supports it; 256-color is the safe floor every modern console understands, and 8-color
+/// uses the terminal theme's basic ANSI colors (p10k's "8 colors").
+/// <c>W10K_COLOR_MODE</c> forces a mode (truecolor | 256 | 8) for terminals that do not advertise it.
 /// </summary>
 public static class ColorSupport
 {
@@ -34,6 +38,7 @@ public static class ColorSupport
         {
             ColorPreference.TrueColor => ColorMode.TrueColor,
             ColorPreference.Ansi256 => ColorMode.Ansi256,
+            ColorPreference.Ansi8 => ColorMode.Ansi8,
             _ => DetectFrom(colorTerm, term, termProgram, wtSession),
         };
     }
@@ -55,6 +60,12 @@ public static class ColorSupport
             case "256-color":
             case "ansi256":
                 mode = ColorMode.Ansi256;
+                return true;
+            case "8":
+            case "8color":
+            case "8-color":
+            case "ansi8":
+                mode = ColorMode.Ansi8;
                 return true;
             // Any other value is a typo: fall through to the preference or detection.
             default:

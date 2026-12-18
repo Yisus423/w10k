@@ -73,17 +73,39 @@ public class ConfigTests
         finally { if (File.Exists(path)) File.Delete(path); }
     }
 
-    [Fact]
-    public void ColorMode_RoundTripsAndWritesName()
+    [Theory]
+    [InlineData(ColorPreference.TrueColor)]
+    [InlineData(ColorPreference.Ansi256)]
+    [InlineData(ColorPreference.Ansi8)]
+    public void ColorMode_RoundTripsAndWritesName(ColorPreference pref)
     {
         string path = TempPath();
         try
         {
-            new W10kConfig { ColorMode = ColorPreference.TrueColor }.Save(path);
-            Assert.Contains("\"ColorMode\": \"TrueColor\"", File.ReadAllText(path));
-            Assert.Equal(ColorPreference.TrueColor, W10kConfig.Load(path).ColorMode);
+            new W10kConfig { ColorMode = pref }.Save(path);
+            Assert.Contains("\"ColorMode\": \"" + pref + "\"", File.ReadAllText(path));
+            Assert.Equal(pref, W10kConfig.Load(path).ColorMode);
         }
         finally { if (File.Exists(path)) File.Delete(path); }
+    }
+
+    [Fact]
+    public void RenderPreview_Ansi8Mode_EmitsBasicSgrOnly()
+    {
+        string cache = Path.Combine(Path.GetTempPath(), "w10k-8c-" + Guid.NewGuid().ToString("N") + ".json");
+        var cfg = new W10kConfig { Preset = PromptPreset.Rainbow, RightPrompt = true, DurationThresholdMs = 1000 };
+        var eng = new Engine("unused-root", store: new StatusCacheStore(cache), config: cfg, colorMode: ColorMode.Ansi8);
+        try
+        {
+            string s = eng.RenderPreview(100);
+            Assert.Matches("\x1b\\[3[0-7]m", s);
+            Assert.Matches("\x1b\\[4[0-7]m", s);
+            Assert.DoesNotContain("\x1b[38;", s, StringComparison.Ordinal);
+            Assert.DoesNotContain("\x1b[48;", s, StringComparison.Ordinal);
+            Assert.Contains("3s", s);
+            Assert.True(Ansi.VisibleLength(s) <= 100, $"visible {Ansi.VisibleLength(s)} > 100");
+        }
+        finally { eng.Dispose(); if (File.Exists(cache)) File.Delete(cache); }
     }
 
     [Fact]

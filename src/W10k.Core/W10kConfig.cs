@@ -10,7 +10,7 @@ public enum PromptSeparator { Nerd, Ascii }
 public enum TimeFormat { None, Hour12, Hour24 }
 
 /// <summary>Prompt color depth preference (S16): auto-detect, or force a mode like p10k's Prompt Colors.</summary>
-public enum ColorPreference { Auto, TrueColor, Ansi256 }
+public enum ColorPreference { Auto, TrueColor, Ansi256, Ansi8 }
 
 /// <summary>
 /// User configuration (S8). Persisted as JSON at ~/.config/w10k/w10k.json.

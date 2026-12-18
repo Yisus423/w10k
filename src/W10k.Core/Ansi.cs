@@ -14,6 +14,12 @@ public static class Ansi
 
     public static string Bg(byte r, byte g, byte b) => $"\x1b[48;2;{r};{g};{b}m";
 
+    /// <summary>Basic ANSI foreground (30-37): one of the terminal theme's 8 colors.</summary>
+    public static string Fg8(int index) => $"\x1b[{30 + index}m";
+
+    /// <summary>Basic ANSI background (40-47): one of the terminal theme's 8 colors.</summary>
+    public static string Bg8(int index) => $"\x1b[{40 + index}m";
+
     /// <summary>256-color foreground: an xterm palette index (0-255).</summary>
     public static string Fg256(int index) => $"\x1b[38;5;{index}m";
 
