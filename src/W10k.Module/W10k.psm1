@@ -578,6 +578,10 @@ function script:Invoke-W10kDoctor {
         Write-W10kCheck 'encoding' 'could not read the console output encoding' 'warn'
     }
 
+    $colorMode = [W10k.ColorSupport]::Detect()
+    $colorSource = if ($env:W10K_COLOR_MODE) { 'W10K_COLOR_MODE=' + $env:W10K_COLOR_MODE } else { 'auto' }
+    Write-W10kCheck 'colors' ('{0} ({1})' -f $colorMode, $colorSource) 'ok'
+
     # Windows Terminal silently falls back when font.face is not an installed family, which is
     # how a working Nerd Font ends up rendering every powerline glyph as '?'.
     $faces = @(Get-W10kTerminalFonts)

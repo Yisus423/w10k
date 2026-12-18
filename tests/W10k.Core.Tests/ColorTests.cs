@@ -1,0 +1,132 @@
+using W10k;
+using W10k.Git;
+using W10k.Segments;
+using Xunit;
+
+namespace W10k.Core.Tests;
+
+// S14: 256-color mode. Palettes still come from RGB; in Ansi256 every SGR is an xterm index.
+public class ColorTests
+{
+    [Fact]
+    public void Xterm256_MatchesCubeLevelsExactly()
+    {
+        // Lean/Classic colors sit on the 6x6x6 cube; they must map to their own index.
+        Assert.Equal(74, Xterm256.Nearest(new Rgb(0x5f, 0xaf, 0xd7)));   // 0x5f,0xaf,0xd7
+        Assert.Equal(16 + 36 * 2 + 6 * 4 + 2, Xterm256.Nearest(new Rgb(0x87, 0xd7, 0x87)));
+        Assert.Equal(16 + 36 * 5 + 6 * 0 + 0, Xterm256.Nearest(new Rgb(0xff, 0x00, 0x00)));
+        Assert.Equal(31, Xterm256.Nearest(new Rgb(0x00, 0x87, 0xaf)));   // Classic dir
+    }
+
+    [Fact]
+    public void Xterm256_MatchesGrayRamp()
+    {
+        Assert.Equal(232, Xterm256.Nearest(new Rgb(0x08, 0x08, 0x08)));
+        Assert.Equal(247, Xterm256.Nearest(new Rgb(0x9e, 0x9e, 0x9e)));
+        Assert.Equal(255, Xterm256.Nearest(new Rgb(0xee, 0xee, 0xee)));
+    }
+
+    [Fact]
+    public void Xterm256_NeverReturnsSystemColors()
+    {
+        // 0-15 are the user's terminal theme; the prompt must look the same everywhere.
+        foreach (var c in new[] { new Rgb(0, 0, 0), new Rgb(255, 255, 255), new Rgb(0x88, 0x22, 0x11), new Rgb(0x59, 0xc2, 0xff) })
+        {
+            int i = Xterm256.Nearest(c);
+            Assert.InRange(i, 16, 255);
+        }
+    }
+
+    [Fact]
+    public void Ansi256_EmitsIndexedSgr()
+    {
+        Assert.Equal("\x1b[38;5;74m", Ansi.Fg256(74));
+        Assert.Equal("\x1b[48;5;234m", Ansi.Bg256(234));
+        Assert.Equal(3, Ansi.VisibleLength("\x1b[38;5;74mabc\x1b[48;5;234m"));
+    }
+
+    [Fact]
+    public void PromptStyle_Ansi256_UsesIndicesForEveryRole()
+    {
+        var style = PromptStyle.ForPreset(PromptPreset.Lean, PromptSeparator.Nerd, ColorMode.Ansi256);
+        Assert.Equal(ColorMode.Ansi256, style.Mode);
+        string block = style.Block("~/x", style.DirFg);
+        Assert.Contains("\x1b[38;5;74m", block);
+        Assert.DoesNotContain(";2;", block, StringComparison.Ordinal);
+        Assert.Equal(ColorMode.TrueColor, PromptStyle.ForPreset(PromptPreset.Lean, PromptSeparator.Nerd).Mode);
+    }
+
+    [Fact]
+    public void Render_In256Mode_EmitsNoTrueColorAcrossSegments()
+    {
+        var git = new GitStatusResponse
+        {
+            HasRepo = true,
+            LocalBranch = "main",
+            Ahead = 1,
+            NumStaged = 2,
+            NumUnstaged = 3,
+            NumUntracked = 4,
+            NumConflicted = 1,
+        };
+        foreach (var preset in new[] { PromptPreset.Lean, PromptPreset.Classic, PromptPreset.Rainbow, PromptPreset.Pure })
+        {
+            var style = PromptStyle.ForPreset(preset, PromptSeparator.Nerd, ColorMode.Ansi256);
+            var ctx = new PromptContext
+            {
+                Cwd = @"C:\work\demo",
+                Success = false,
+                DurationMs = 65000,
+                DurationThresholdMs = 2000,
+                Git = git,
+                Style = style,
+                Limits = new GitStatusLimits(),
+            };
+            string prompt = new DirectorySegment().Render(ctx)!
+                + new GitSegment().Render(ctx)!
+                + new DurationSegment().Render(ctx)!
+                + new StatusSegment().Render(ctx)!
+                + new DurationSegment().RenderRight(ctx)!;
+            prompt = style.FinishLeftShared(style.JoinTransitions(prompt));
+            Assert.Contains("\x1b[38;5;", prompt);
+            Assert.DoesNotContain(";2;", prompt, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void JoinTransitions_WorksIn256Mode()
+    {
+        var style = PromptStyle.ForPreset(PromptPreset.Rainbow, PromptSeparator.Nerd, ColorMode.Ansi256);
+        var ctx = new PromptContext
+        {
+            Cwd = @"C:\work\demo",
+            DurationMs = 3200,
+            DurationThresholdMs = 2000,
+            Style = style,
+            Git = new GitStatusResponse { HasRepo = true, LocalBranch = "main", NumStaged = 1 },
+        };
+        string dir = new DirectorySegment().Render(ctx)!;
+        string git = new GitSegment().Render(ctx)!;
+        string joined = style.JoinTransitions(dir + git);
+
+        static string Plain(string s) => System.Text.RegularExpressions.Regex.Replace(s, "\x1b\\[[0-9;]*m", "");
+        // The arrow moved but no text did; the next block's 256 bg is what follows the reset.
+        Assert.Equal(Plain(dir + git), Plain(joined));
+        Assert.Contains("\x1b[0m\x1b[48;5;", joined);
+        Assert.DoesNotContain(";2;", joined, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("256", "truecolor", null, null, "wt", ColorMode.Ansi256)]
+    [InlineData("256color", null, "xterm-256color", null, null, ColorMode.Ansi256)]
+    [InlineData("truecolor", null, "xterm-256color", null, null, ColorMode.TrueColor)]
+    [InlineData(null, "truecolor", null, null, null, ColorMode.TrueColor)]
+    [InlineData(null, "24bit", null, null, null, ColorMode.TrueColor)]
+    [InlineData(null, null, "xterm-256color", null, "wt-session", ColorMode.TrueColor)]
+    [InlineData(null, null, "xterm-256color", "vscode", null, ColorMode.TrueColor)]
+    [InlineData(null, null, "xterm-256color", null, null, ColorMode.Ansi256)]
+    [InlineData(null, null, null, null, null, ColorMode.Ansi256)]
+    [InlineData("bogus", null, null, null, "wt-session", ColorMode.TrueColor)]
+    public void ColorSupport_ResolvesFromEnvironment(string? forced, string? colorTerm, string? term, string? termProgram, string? wtSession, ColorMode expected)
+        => Assert.Equal(expected, ColorSupport.Resolve(forced, colorTerm, term, termProgram, wtSession));
+}

@@ -2,7 +2,7 @@ using System.Text;
 
 namespace W10k;
 
-/// <summary>Minimal TrueColor SGR helpers, plus DECSC/DECRC for the right prompt.</summary>
+/// <summary>Minimal SGR helpers (TrueColor and xterm 256-color), plus DECSC/DECRC for the right prompt.</summary>
 public static class Ansi
 {
     public const char Esc = '\x1b';
@@ -13,6 +13,12 @@ public static class Ansi
     public static string Fg(byte r, byte g, byte b) => $"\x1b[38;2;{r};{g};{b}m";
 
     public static string Bg(byte r, byte g, byte b) => $"\x1b[48;2;{r};{g};{b}m";
+
+    /// <summary>256-color foreground: an xterm palette index (0-255).</summary>
+    public static string Fg256(int index) => $"\x1b[38;5;{index}m";
+
+    /// <summary>256-color background: an xterm palette index (0-255).</summary>
+    public static string Bg256(int index) => $"\x1b[48;5;{index}m";
 
     /// <summary>Visible length: counts printable chars, skipping SGR and DECSC/DECRC sequences.</summary>
     public static int VisibleLength(string s)

@@ -10,7 +10,7 @@ public sealed class StatusSegment : IPromptSegment
         string sign = ctx.Ascii ? "> " : "\u276f ";
         var c = ctx.Success ? ctx.Style.OkFg : ctx.Style.FailFg;
         var sb = new StringBuilder(24);
-        sb.Append(ctx.TwoLine ? '\n' : ' ').Append(Ansi.Fg(c.R, c.G, c.B)).Append(sign).Append(Ansi.Reset);
+        sb.Append(ctx.TwoLine ? '\n' : ' ').Append(ctx.Style.Fg(c)).Append(sign).Append(Ansi.Reset);
         return sb.ToString();
     }
 }

@@ -1,6 +1,6 @@
 # w10k handoff — next sessions (2026-12-16)
 
-State: branch `feat/w10k-v1`, HEAD: tip of `feat/w10k-v1` (latest: `docs: document command duration behavior and the 1.0 release gaps`), module version 0.3.4 (0.3.4 installed side-by-side; older shells keep running until restart). Unpushed commits exist; push/PR/merge stay user decisions. Current behavior specs live in `odd/tasks/w10k.md` (S1–S13, T1–T28, L1–L35). Worktree is clean apart from this untracked file.
+State: branch `feat/w10k-v1`, HEAD: tip of `feat/w10k-v1` (latest: `docs: document command duration behavior and the 1.0 release gaps`), module version 0.3.5 (0.3.5 installed side-by-side; older shells keep running until restart). Unpushed commits exist; push/PR/merge stay user decisions. Current behavior specs live in `odd/tasks/w10k.md` (S1–S14, T1–T29, L1–L36). Worktree is clean apart from this untracked file.
 
 ## Session 1 — Shell startup performance (done 2026-12-16, commit `296c580`)
 
@@ -28,6 +28,14 @@ The old 0.3.0 DLL was locked by the Herdr shell and the Windows Terminal shell, 
 
 `sleep 15` never showed a duration because `W10k.psm1`'s `global:prompt` never set `Engine.LastDurationMs`. The prompt now derives the duration from `Get-History -Count 1` (`Duration`) after capturing `$?` first, so the error sign keeps working. Checked by `tests/duration-sim.ps1` (piped ConsoleHost, prints `RESULT: PASS`). Module bumped to 0.3.2. Also fixed the right prompt cursor: the real prompt wraps the right block in DECSC/DECRC (`\x1b7`/`\x1b8`) so PSReadLine keeps the input origin after the left prompt (preview unchanged; 64/64 tests). Empty Enter no longer replays the previous duration: `Engine.SetHistory` ignores a repeated history id (`tests/duration-stale-sim.ps1`, 65/65 tests). Duration text follows p10k/tide (`3s`, `1m 5s`, `1h 16m 7s`). See `odd/tasks/w10k.md` T24-T27/L31-L34.
 
+## 256-color mode (done 2026-12-17)
+
+- `ColorMode` (TrueColor, Ansi256) + `ColorSupport`: TrueColor only when the terminal says so (COLORTERM/TERM truecolor/24bit, `WT_SESSION`, TERM_PROGRAM vscode/wezterm/iterm.app/apple_terminal); otherwise xterm 256. `W10K_COLOR_MODE=truecolor|256` forces it (read at import / config apply).
+- `Xterm256` maps any RGB to the nearest cube/gray index in 16-255 (never 0-15: those are the user's theme). `PromptStyle.Fg/Bg`, blocks, RightBlock and JoinTransitions all go through it; segments and Engine use the style's accessors.
+- `w10k doctor` prints the resolved mode and its source.
+- Evidence: 84/84 C# tests (new `ColorTests.cs`), `tests/colors-sim.ps1` PASS (4 piped-ConsoleHost cases), duration sims still PASS. See `odd/tasks/w10k.md` T29/L36.
+- Not done on purpose: the Rainbow preset still carries the Ayu-derived RGB values; theme overrides (Ayu in your dotfiles) and replacing the JSON with env vars are Session 2, as the user asked to do them together.
+
 ## Session 2 — Configuration redesign (env vars, extensible)
 
 Why: user calls the current config "horrible": a single JSON blob, not extensible like tide/p10k.
@@ -49,11 +57,12 @@ Decisions for that session:
 
 ## Release blockers (before 1.0)
 
-User's release list (2026-12-17); the same three items are documented in README "Before 1.0":
+User's release list (2026-12-17); the same items are documented in README "Before 1.0":
 
-1. **256-color output mode.** Only TrueColor SGR (`38;2;r;g;b` / `48;2;r;g;b`) is emitted today; add a 256-color fallback for consoles without TrueColor.
-2. **Environment-variable configuration + extensible segments.** Session 2 below; keep the JSON as a migration path only.
-3. **CI or a disposable Windows environment.** Install from scratch and run the C# suite, the installer simulations and the piped prompt scripts, so a release cannot depend on this machine's fonts, encoding or shell setup. This absorbs backlog R3-2 (durable Pester tests).
+1. **Environment-variable configuration + extensible segments + theme colors.** Session 2 below; personal palettes (Ayu) live in the user's dotfiles, not the presets; keep the JSON as a migration path only.
+2. **CI or a disposable Windows environment.** Install from scratch and run the C# suite, the installer simulations and the piped prompt scripts, so a release cannot depend on this machine's fonts, encoding or shell setup. This absorbs backlog R3-2 (durable Pester tests).
+
+Done: 256-color output mode (0.3.5, see above).
 ## Backlog (native-review follow-ups, not started)
 
 - Staging/rollback for partial install copies (`scripts/install.ps1`, R4-1 deeper half).

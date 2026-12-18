@@ -55,11 +55,14 @@ public sealed class Engine : IDisposable
 
     private sealed record CachedStatus(GitStatusResponse Response, long Ticks);
 
-    public Engine(string moduleRoot, GitStatusLimits? limits = null, StatusCacheStore? store = null, W10kConfig? config = null)
+    private readonly ColorMode? _colorMode;
+
+    public Engine(string moduleRoot, GitStatusLimits? limits = null, StatusCacheStore? store = null, W10kConfig? config = null, ColorMode? colorMode = null)
     {
         _root = moduleRoot;
         _limits = limits ?? new GitStatusLimits();
         _store = store ?? new StatusCacheStore();
+        _colorMode = colorMode;
         ApplyConfig(config ?? new W10kConfig());
         SeedFromStore();
     }
@@ -75,7 +78,9 @@ public sealed class Engine : IDisposable
         Ascii = Config.Separator == PromptSeparator.Ascii;
         DurationThresholdMs = Config.DurationThresholdMs;
         WaitBudgetMs = Config.WaitBudgetMs;
-        _style = PromptStyle.ForPreset(Config.Preset, Config.Separator);
+        // An explicit mode (tests, embedders) wins; otherwise W10K_COLOR_MODE is read on every
+        // apply, so a configuration change picks up an enabled override.
+        _style = PromptStyle.ForPreset(Config.Preset, Config.Separator, _colorMode ?? ColorSupport.Detect());
     }
 
     /// <summary>Seeds the in-memory cache with the persisted status (stale, fallback only).</summary>
@@ -99,6 +104,9 @@ public sealed class Engine : IDisposable
     public int WaitBudgetMs { get; set; } = 50;
 
     /// <summary>Two-line layout (opt-in; one line is the safe redraw base).</summary>
+    /// <summary>Color depth the active style emits (S14).</summary>
+    public ColorMode ColorMode => _style.Mode;
+
     public bool TwoLine { get; set; }
     public bool Ascii { get; set; }
     public int DurationThresholdMs { get; set; } = 2000;
@@ -207,7 +215,7 @@ public sealed class Engine : IDisposable
     {
         string sign = Ascii ? "> " : "\u276f ";
         var c = _style.OkFg;
-        return Ansi.Fg(c.R, c.G, c.B) + sign + Ansi.Reset;
+        return _style.Fg(c) + sign + Ansi.Reset;
     }
 
     /// <summary>Prompt for a non-filesystem provider: show the provider path, no git (S7).</summary>
@@ -216,8 +224,8 @@ public sealed class Engine : IDisposable
         var d = _style.DirFg;
         var s = _style.OkFg;
         string sign = Ascii ? "> " : "\u276f ";
-        return Ansi.Fg(d.R, d.G, d.B) + displayPath + Ansi.Reset
-             + " " + Ansi.Fg(s.R, s.G, s.B) + sign + Ansi.Reset;
+        return _style.Fg(d) + displayPath + Ansi.Reset
+             + " " + _style.Fg(s) + sign + Ansi.Reset;
     }
 
     /// <summary>Left prompt plus an optional right-aligned segment (S8 right prompt).</summary>

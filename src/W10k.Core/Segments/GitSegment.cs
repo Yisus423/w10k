@@ -42,12 +42,12 @@ public sealed class GitSegment : IPromptSegment
         }
 
         var sb = new StringBuilder(96);
-        sb.Append(' ').Append(Ansi.Fg(branchColor.R, branchColor.G, branchColor.B))
+        sb.Append(' ').Append(s.Fg(branchColor))
           .Append(branchText).Append(Ansi.Reset);
-        AddPlain(sb, g.NumConflicted, s.ConflictFg, ctx.Ascii ? "x" : "\u2716", ctx.Limits.MaxConflicted);
-        AddPlain(sb, g.NumStaged, s.StagedFg, "+", ctx.Limits.MaxStaged);
-        AddPlain(sb, g.NumUnstaged, s.UnstagedFg, "!", ctx.Limits.MaxUnstaged);
-        AddPlain(sb, g.NumUntracked, s.UntrackedFg, "?", ctx.Limits.MaxUntracked);
+        AddPlain(sb, s, g.NumConflicted, s.ConflictFg, ctx.Ascii ? "x" : "\u2716", ctx.Limits.MaxConflicted);
+        AddPlain(sb, s, g.NumStaged, s.StagedFg, "+", ctx.Limits.MaxStaged);
+        AddPlain(sb, s, g.NumUnstaged, s.UnstagedFg, "!", ctx.Limits.MaxUnstaged);
+        AddPlain(sb, s, g.NumUntracked, s.UntrackedFg, "?", ctx.Limits.MaxUntracked);
         return sb.ToString();
     }
 
@@ -60,10 +60,10 @@ public sealed class GitSegment : IPromptSegment
         runs.Add((" " + text, fg));
     }
 
-    private static void AddPlain(StringBuilder sb, int count, Rgb color, string sign, int cap)
+    private static void AddPlain(StringBuilder sb, PromptStyle s, int count, Rgb color, string sign, int cap)
     {
         if (count <= 0) return;
         string text = sign + count + (count >= cap ? "+" : "");
-        sb.Append(Ansi.Fg(color.R, color.G, color.B)).Append(' ').Append(text).Append(Ansi.Reset);
+        sb.Append(s.Fg(color)).Append(' ').Append(text).Append(Ansi.Reset);
     }
 }

@@ -199,7 +199,8 @@ public class ConfigTests
     {
         string cache = Path.Combine(Path.GetTempPath(), "w10k-rb-" + Guid.NewGuid().ToString("N") + ".json");
         var cfg = new W10kConfig { Preset = PromptPreset.Rainbow, RightPrompt = true, DurationThresholdMs = 1000 };
-        var eng = new Engine("unused-root", store: new StatusCacheStore(cache), config: cfg);
+        // Explicit TrueColor: the assertions below read TrueColor SGR bytes, independent of the console.
+        var eng = new Engine("unused-root", store: new StatusCacheStore(cache), config: cfg, colorMode: ColorMode.TrueColor);
         try
         {
             string s = eng.RenderPreview(100);
@@ -220,7 +221,7 @@ public class ConfigTests
     {
         string cache = Path.Combine(Path.GetTempPath(), "w10k-cl-" + Guid.NewGuid().ToString("N") + ".json");
         var cfg = new W10kConfig { Preset = PromptPreset.Classic, DurationThresholdMs = 1000 };
-        var eng = new Engine("unused-root", store: new StatusCacheStore(cache), config: cfg);
+        var eng = new Engine("unused-root", store: new StatusCacheStore(cache), config: cfg, colorMode: ColorMode.TrueColor);
         try
         {
             string s = eng.RenderPreview(100, "git status --short");
@@ -228,6 +229,24 @@ public class ConfigTests
             Assert.Contains("\uE0B1", s); // separator between same-background blocks
             // Exactly one closing powerline arrow survives after fixing the last block.
             Assert.Single(System.Text.RegularExpressions.Regex.Matches(s, "\uE0B0").Cast<System.Text.RegularExpressions.Match>());
+        }
+        finally { eng.Dispose(); if (File.Exists(cache)) File.Delete(cache); }
+    }
+
+    [Fact]
+    public void RenderPreview_Ansi256Mode_Emits256SgrOnly()
+    {
+        string cache = Path.Combine(Path.GetTempPath(), "w10k-256-" + Guid.NewGuid().ToString("N") + ".json");
+        var cfg = new W10kConfig { Preset = PromptPreset.Rainbow, RightPrompt = true, DurationThresholdMs = 1000 };
+        var eng = new Engine("unused-root", store: new StatusCacheStore(cache), config: cfg, colorMode: ColorMode.Ansi256);
+        try
+        {
+            string s = eng.RenderPreview(100);
+            Assert.Contains("\x1b[48;5;", s);
+            Assert.Contains("\x1b[38;5;", s);
+            Assert.DoesNotContain(";2;", s, StringComparison.Ordinal);
+            Assert.Contains("3s", s);
+            Assert.True(Ansi.VisibleLength(s) <= 100, $"visible {Ansi.VisibleLength(s)} > 100");
         }
         finally { eng.Dispose(); if (File.Exists(cache)) File.Delete(cache); }
     }

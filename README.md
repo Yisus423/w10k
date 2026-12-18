@@ -33,7 +33,7 @@ wins.
 Then verify the machine:
 
 ```pwsh
-w10k doctor        # startup file, prompt ownership, encoding, glyphs, fonts, gitstatusd
+w10k doctor        # startup file, prompt ownership, encoding, colors, glyphs, fonts, gitstatusd
 w10k doctor -Fix   # add the missing startup import and set UTF-8 output
 ```
 
@@ -71,6 +71,25 @@ Two different causes, both checked by `w10k doctor`:
   (`JetBrainsMono NF`) and the typographic family
   (`JetBrainsMono Nerd Font`). Both are valid, and `w10k doctor` lists the ones
   that exist.
+
+## Colors
+
+The presets are defined in 24-bit RGB; what reaches the terminal depends on what
+it supports:
+
+- **TrueColor** (`\e[38;2;r;g;b`) when the terminal says so: Windows Terminal
+  (`WT_SESSION`), VS Code (`TERM_PROGRAM=vscode`), WezTerm, iTerm2, or
+  `COLORTERM`/`TERM` containing `truecolor`/`24bit`.
+- **xterm 256-color** (`\e[38;5;n`) everywhere else. Each RGB value maps to
+  the nearest entry of the 6x6x6 cube or the gray ramp (indices 16-255, never
+  0-15, because those are your terminal's theme colors). The Lean and Classic
+  palettes already use cube levels, so they map to their exact indices.
+
+`W10K_COLOR_MODE` forces a mode: `truecolor` or `256`. It is read when the
+module imports and on every configuration apply. `w10k doctor` prints the
+resolved mode and where it came from. Theme overrides (such as the Ayu Gold
+scheme) belong in your own dotfiles, through the environment-variable
+configuration described below - they are not baked into the presets.
 
 ## How it works
 
@@ -122,12 +141,11 @@ while p10k rounds (`7m 37s`); w10k follows p10k.
 
 ## Before 1.0
 
-- **256-color output.** Only TrueColor SGR (`38;2;r;g;b` / `48;2;r;g;b`) is
-  emitted today. Add a 256-color mode for consoles that cannot do TrueColor.
 - **Environment-variable configuration.** Settings are a single JSON file
   (`~/.config/w10k/w10k.json`). They should be driven by environment variables
-  (Tide-style) and be extensible (custom left/right segments), keeping the JSON
-  only as a migration path.
+  (Tide-style) and be extensible (custom left/right segments and theme colors,
+  keeping personal palettes in the user's dotfiles), keeping the JSON only as a
+  migration path.
 - **Automated tests in a clean environment.** The C# suite and the piped
   ConsoleHost scripts run on this machine, and the installer simulations live in
   `%TEMP%`. Add CI (or a disposable Windows environment) that installs from

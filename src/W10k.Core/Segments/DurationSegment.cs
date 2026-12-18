@@ -12,7 +12,7 @@ public sealed class DurationSegment : IPromptSegment
         var s = ctx.Style;
         if (s.Powerline) return s.Block(text, s.DurationFg);
         var c = s.DurationFg;
-        return Ansi.Fg(c.R, c.G, c.B) + " " + text + Ansi.Reset;
+        return ctx.Style.Fg(c) + " " + text + Ansi.Reset;
     }
 
     /// <summary>Duration drawn as the right prompt (left-pointing block in powerline styles).</summary>
@@ -23,7 +23,7 @@ public sealed class DurationSegment : IPromptSegment
         var s = ctx.Style;
         if (s.Powerline) return s.RightBlock(text, s.DurationFg);
         var c = s.DurationFg;
-        return Ansi.Fg(c.R, c.G, c.B) + " " + text + Ansi.Reset;
+        return ctx.Style.Fg(c) + " " + text + Ansi.Reset;
     }
 
     private static string? DurationText(PromptContext ctx)
