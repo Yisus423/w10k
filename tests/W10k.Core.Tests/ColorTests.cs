@@ -78,6 +78,8 @@ public class ColorTests
                 Success = false,
                 DurationMs = 65000,
                 DurationThresholdMs = 2000,
+                TimeFormat = TimeFormat.Hour24,
+                Now = new DateTime(2026, 12, 17, 16, 23, 42),
                 Git = git,
                 Style = style,
                 Limits = new GitStatusLimits(),
@@ -85,8 +87,9 @@ public class ColorTests
             string prompt = new DirectorySegment().Render(ctx)!
                 + new GitSegment().Render(ctx)!
                 + new DurationSegment().Render(ctx)!
+                + new TimeSegment().Render(ctx)!
                 + new StatusSegment().Render(ctx)!
-                + new DurationSegment().RenderRight(ctx)!;
+                + style.RightBlockRuns([("5s", style.DurationFg), ("16:23:42", style.TimeFg)]);
             prompt = style.FinishLeftShared(style.JoinTransitions(prompt));
             Assert.Contains("\x1b[38;5;", prompt);
             Assert.DoesNotContain(";2;", prompt, StringComparison.Ordinal);

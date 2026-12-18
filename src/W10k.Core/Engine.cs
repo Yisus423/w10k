@@ -38,6 +38,7 @@ public sealed class Engine : IDisposable
         new DirectorySegment(),
         new GitSegment(),
         new DurationSegment(),
+        new TimeSegment(),
         new StatusSegment(),
     ];
 
@@ -203,6 +204,7 @@ public sealed class Engine : IDisposable
             TwoLine = TwoLine,
             Ascii = Ascii,
             DurationThresholdMs = DurationThresholdMs,
+            TimeFormat = Config.TimeFormat,
             Limits = _limits,
             Style = _style,
         };
@@ -238,8 +240,8 @@ public sealed class Engine : IDisposable
         var sb = new StringBuilder(192);
         foreach (var segment in _segments)
         {
-            // With a right prompt the duration lives on the right edge, not inline.
-            if (Config.RightPrompt && !ctx.TwoLine && segment is DurationSegment) continue;
+            // With a right prompt the duration and time live on the right edge, not inline.
+            if (Config.RightPrompt && !ctx.TwoLine && segment is DurationSegment or TimeSegment) continue;
             sb.Append(segment.Render(ctx));
         }
 
@@ -250,7 +252,7 @@ public sealed class Engine : IDisposable
 
         if (Config.RightPrompt && !ctx.TwoLine)
         {
-            string? right = new DurationSegment().RenderRight(ctx);
+            string? right = RenderRightPrompt(ctx);
             if (!string.IsNullOrEmpty(right))
             {
                 int leftLen = Ansi.VisibleLength(sb.ToString());
@@ -323,10 +325,26 @@ public sealed class Engine : IDisposable
             TwoLine = TwoLine,
             Ascii = Ascii,
             DurationThresholdMs = DurationThresholdMs,
+            // p10k's wizard previews the time option with a fixed sample clock.
+            TimeFormat = Config.TimeFormat,
+            Now = PreviewNow,
             Limits = _limits,
             Style = _style,
         };
         return Compose(ctx, width, command);
+    }
+
+    private static readonly DateTime PreviewNow = new(2000, 1, 1, 16, 23, 42);
+
+    /// <summary>Right prompt content: duration then current time, styled as one right block.</summary>
+    private static string? RenderRightPrompt(PromptContext ctx)
+    {
+        var runs = new List<(string Text, Rgb Role)>();
+        if (DurationSegment.DurationText(ctx) is string duration)
+            runs.Add((duration, ctx.Style.DurationFg));
+        if (TimeSegment.Text(ctx) is string time)
+            runs.Add((time, ctx.Style.TimeFg));
+        return runs.Count == 0 ? null : ctx.Style.RightBlockRuns(runs);
     }
 
 

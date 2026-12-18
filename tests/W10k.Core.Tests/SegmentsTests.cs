@@ -190,6 +190,68 @@ public class SegmentsTests
     }
 
     [Fact]
+    public void Time_OnlyWhenEnabled_Formats12And24()
+    {
+        var at = new DateTime(2026, 12, 17, 16, 23, 42);
+        Assert.Null(new TimeSegment().Render(new PromptContext { Cwd = "x", Now = at, TimeFormat = TimeFormat.None }));
+
+        var h24 = new PromptContext { Cwd = "x", Now = at, TimeFormat = TimeFormat.Hour24 };
+        Assert.Equal(" 16:23:42", Plain(new TimeSegment().Render(h24)!));
+
+        var h12 = new PromptContext { Cwd = "x", Now = at, TimeFormat = TimeFormat.Hour12 };
+        Assert.Equal(" 04:23:42 PM", Plain(new TimeSegment().Render(h12)!));
+
+        // 12-hour clock: midnight is 12 AM, noon is 12 PM.
+        Assert.Equal("12:05:09 AM", TimeSegment.Format(new DateTime(2026, 12, 17, 0, 5, 9), TimeFormat.Hour12));
+        Assert.Equal("12:05:09 PM", TimeSegment.Format(new DateTime(2026, 12, 17, 12, 5, 9), TimeFormat.Hour12));
+        Assert.Equal("00:05:09", TimeSegment.Format(new DateTime(2026, 12, 17, 0, 5, 9), TimeFormat.Hour24));
+    }
+
+    [Fact]
+    public void Time_PowerlineUsesTimeBlock()
+    {
+        var ctx = new PromptContext
+        {
+            Cwd = "x",
+            Now = new DateTime(2026, 12, 17, 16, 23, 42),
+            TimeFormat = TimeFormat.Hour24,
+            Style = PromptStyle.ForPreset(PromptPreset.Rainbow, PromptSeparator.Nerd),
+        };
+        string inline = new TimeSegment().Render(ctx)!;
+        Assert.Contains("\x1b[48;2;221;221;221m", inline);
+        Assert.Contains("\x1b[38;2;19;23;33m", inline);
+        Assert.Contains("16:23:42", Plain(inline));
+        string right = new TimeSegment().RenderRight(ctx)!;
+        Assert.StartsWith("\x1b[38;2;221;221;221m\uE0B2", right);
+    }
+
+    [Fact]
+    public void RightPrompt_CombinesDurationAndTimePerStyle()
+    {
+        // Classic: one shared ribbon, thin left-pointing separator between duration and time.
+        var classic = PromptStyle.ForPreset(PromptPreset.Classic, PromptSeparator.Nerd);
+        string ribbon = classic.RightBlockRuns([("3s", classic.DurationFg), ("16:23:42", classic.TimeFg)]);
+        Assert.Single(Regex.Matches(ribbon, "\x1b\\[48;").Cast<Match>());
+        Assert.Contains("\uE0B3", ribbon);
+        Assert.Contains("\x1b[38;2;168;168;168m 3s", ribbon);
+        Assert.Contains("\x1b[38;2;95;135;135m 16:23:42", ribbon);
+
+        // Rainbow: duration block then time block; the seam arrow is drawn on the previous bg.
+        var rainbow = PromptStyle.ForPreset(PromptPreset.Rainbow, PromptSeparator.Nerd);
+        string blocks = rainbow.RightBlockRuns([("3s", rainbow.DurationFg), ("16:23:42", rainbow.TimeFg)]);
+        Assert.StartsWith("\x1b[38;2;230;180;80m\uE0B2", blocks);
+        Assert.Contains("\x1b[48;2;230;180;80m", blocks);
+        Assert.Contains("\x1b[38;2;221;221;221m\uE0B2", blocks);
+        Assert.Contains("\x1b[48;2;221;221;221m", blocks);
+        Assert.Equal(2, Regex.Matches(blocks, "\uE0B2").Count);
+        Assert.Contains("16:23:42", Plain(blocks));
+
+        // Lean: plain coloured runs separated by a space.
+        var lean = PromptStyle.ForPreset(PromptPreset.Lean, PromptSeparator.Nerd);
+        Assert.Equal(" 3s 16:23:42", Plain(lean.RightBlockRuns([("3s", lean.DurationFg), ("16:23:42", lean.TimeFg)])));
+    }
+
+    [Fact]
     public void Engine_SameHistoryEntryClearsDuration()
     {
         // Enter on an empty line adds no history entry: the same id must not replay the time.

@@ -145,7 +145,8 @@ Steps:
   3  height           one line | two lines
   4  transient        collapse the previous command line
   5  right prompt     command duration at the right edge
-  6  finish           overwrite the config or print it
+  6  time             current time: No | 12-hour | 24-hour
+  7  finish           overwrite the config or print it
 
 Saved to ~/.config/w10k/w10k.json
 '@
@@ -341,7 +342,25 @@ function script:Invoke-W10kConfigure {
                     $script:engine.ApplyConfig($cfg)
                 }
 
-                # 6. Finish.
+                # 6. Current time. p10k asks this too: No / 12-hour / 24-hour.
+                Write-W10kTitle 'Show Current Time?'
+                $c = $cfg.Clone(); $c.TimeFormat = [W10k.TimeFormat]::None
+                Write-W10kOption 'n' 'No.' $c
+                $c = $cfg.Clone(); $c.TimeFormat = [W10k.TimeFormat]::Hour12
+                Write-W10kOption '1' '12-hour format.' $c
+                $c = $cfg.Clone(); $c.TimeFormat = [W10k.TimeFormat]::Hour24
+                Write-W10kOption '2' '24-hour format.' $c
+                $ans = Read-W10kMenu 'n12'
+                if ($ans -eq 'q') { throw 'quit' }
+                if ($ans -eq 'r') { throw 'restart' }
+                switch ($ans) {
+                    '1' { $cfg.TimeFormat = [W10k.TimeFormat]::Hour12 }
+                    '2' { $cfg.TimeFormat = [W10k.TimeFormat]::Hour24 }
+                    default { $cfg.TimeFormat = [W10k.TimeFormat]::None }
+                }
+                $script:engine.ApplyConfig($cfg)
+
+                # 7. Finish.
                 Write-W10kTitle 'Finish'
                 Write-Host '  (y)  Overwrite your current w10k config.' -ForegroundColor White
                 Write-Host ''
@@ -692,6 +711,7 @@ function script:Invoke-W10kDoctor {
             'two-line    : {0}' -f $script:config.TwoLine
             'transient   : {0}' -f $script:config.TransientPrompt
             'right-prompt: {0}' -f $script:config.RightPrompt
+            'time        : {0}' -f $script:config.TimeFormat
             'glyph mode  : {0}' -f $(if ($script:config.Separator -eq [W10k.PromptSeparator]::Ascii) { 'ascii' } elseif ($script:glyphFallback) { 'ascii (fallback)' } else { 'nerd' })
             'cache dirs  : {0}' -f $script:engine.CacheCount
             'config file : {0}' -f [W10k.W10kConfig]::DefaultPath()

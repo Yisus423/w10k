@@ -40,7 +40,7 @@ w10k doctor -Fix   # add the missing startup import and set UTF-8 output
 ## Configure
 
 ```pwsh
-w10k configure   # wizard: font/glyphs, style, height, transient, right prompt
+w10k configure   # wizard: font/glyphs, style, height, transient, right prompt, time
 w10k status      # current settings and cache size
 ```
 
@@ -54,7 +54,8 @@ and `tide configure`:
 | 3 | one line / two lines |
 | 4 | transient prompt |
 | 5 | duration at the right edge |
-| 6 | overwrite the config or print it |
+| 6 | current time: No / 12-hour / 24-hour |
+| 7 | overwrite the config or print it |
 
 Keys: `1..4` pick, `y`/`n` answer, `r` restarts, `q` quits, `Esc` quits.
 Settings live in `~/.config/w10k/w10k.json` (override with `W10K_CONFIG_PATH`).
@@ -138,6 +139,21 @@ under the threshold) matches the references.
 
 Where it differs from them: Tide truncates seconds (`456700 ms` -> `7m 36s`)
 while p10k rounds (`7m 37s`); w10k follows p10k.
+
+## Current time
+
+The wizard's last question, like p10k's `Show current time?`, sets `TimeFormat`:
+`None` (default), `Hour12` or `Hour24`.
+
+| format | shown at 16:23:42 |
+| --- | --- |
+| `Hour24` | `16:23:42` |
+| `Hour12` | `04:23:42 PM` |
+
+When the right prompt is on, the time sits on the right edge right after the
+duration; otherwise it follows the duration inline. The wizard previews each
+option with p10k's sample time (`16:23:42` / `04:23:42 PM`) so the choice is
+deterministic, while the real prompt reads the system clock.
 
 ## Before 1.0
 

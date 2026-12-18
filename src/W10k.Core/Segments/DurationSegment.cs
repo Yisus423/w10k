@@ -26,7 +26,7 @@ public sealed class DurationSegment : IPromptSegment
         return ctx.Style.Fg(c) + " " + text + Ansi.Reset;
     }
 
-    private static string? DurationText(PromptContext ctx)
+    internal static string? DurationText(PromptContext ctx)
     {
         if (!ctx.Style.ShowDuration) return null;
         if (ctx.DurationMs < ctx.DurationThresholdMs) return null;

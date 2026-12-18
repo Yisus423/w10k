@@ -1,6 +1,6 @@
 # w10k handoff — next sessions (2026-12-16)
 
-State: branch `feat/w10k-v1`, HEAD: tip of `feat/w10k-v1` (latest: `docs: document command duration behavior and the 1.0 release gaps`), module version 0.3.5 (0.3.5 installed side-by-side; older shells keep running until restart). Unpushed commits exist; push/PR/merge stay user decisions. Current behavior specs live in `odd/tasks/w10k.md` (S1–S14, T1–T29, L1–L36). Worktree is clean apart from this untracked file.
+State: branch `feat/w10k-v1`, HEAD: tip of `feat/w10k-v1`, module version 0.3.6 (0.3.6 installed side-by-side; older shells keep running until restart). Unpushed commits exist; push/PR/merge stay user decisions. Current behavior specs live in `odd/tasks/w10k.md` (S1–S15, T1–T30, L1–L37). Worktree is clean apart from this untracked file.
 
 ## Session 1 — Shell startup performance (done 2026-12-16, commit `296c580`)
 
@@ -36,6 +36,14 @@ The old 0.3.0 DLL was locked by the Herdr shell and the Windows Terminal shell, 
 - Evidence: 84/84 C# tests (new `ColorTests.cs`), `tests/colors-sim.ps1` PASS (4 piped-ConsoleHost cases), duration sims still PASS. See `odd/tasks/w10k.md` T29/L36.
 - Not done on purpose: the Rainbow preset still carries the Ayu-derived RGB values; theme overrides (Ayu in your dotfiles) and replacing the JSON with env vars are Session 2, as the user asked to do them together.
 
+## Current time (done 2026-12-17)
+
+- Wizard step 6 `Show Current Time?` mirrors p10k's `ask_time`: `(n) No.`, `(1) 12-hour format.`, `(2) 24-hour format.`; Finish moved to step 7. The preview uses p10k's fixed sample clock (`16:23:42` / `04:23:42 PM`).
+- `W10kConfig.TimeFormat` (`None` | `Hour12` | `Hour24`, default `None`); `TimeSegment` renders p10k's `%H:%M:%S` / `%I:%M:%S %p`.
+- On the right edge the time follows the duration in the same right block (`PromptStyle.RightBlockRuns`: Classic shared ribbon with `U+E0B3`, Rainbow one block per run with seams on the previous background, Lean/Pure plain runs). With `RightPrompt` off or two-line, time renders inline after the duration.
+- Preset time colors from p10k: Lean/Classic xterm 66 (#5f8787), Rainbow light block (#dddddd with dark text), Pure grey (#9e9e9e).
+- Evidence: 90/90 C# tests (new time cases in Config/Segments/Color tests), `tests/time-sim.ps1` PASS (off/24h/12h piped ConsoleHost), colors/duration sims still PASS. See `odd/tasks/w10k.md` T30/L37.
+
 ## Session 2 — Configuration redesign (env vars, extensible)
 
 Why: user calls the current config "horrible": a single JSON blob, not extensible like tide/p10k.
@@ -62,7 +70,7 @@ User's release list (2026-12-17); the same items are documented in README "Befor
 1. **Environment-variable configuration + extensible segments + theme colors.** Session 2 below; personal palettes (Ayu) live in the user's dotfiles, not the presets; keep the JSON as a migration path only.
 2. **CI or a disposable Windows environment.** Install from scratch and run the C# suite, the installer simulations and the piped prompt scripts, so a release cannot depend on this machine's fonts, encoding or shell setup. This absorbs backlog R3-2 (durable Pester tests).
 
-Done: 256-color output mode (0.3.5, see above).
+Done: 256-color output mode (0.3.5) and current time segment + wizard step (0.3.6), see above.
 ## Backlog (native-review follow-ups, not started)
 
 - Staging/rollback for partial install copies (`scripts/install.ps1`, R4-1 deeper half).

@@ -16,6 +16,7 @@ public sealed record PromptStyle(
     Rgb OkFg,
     Rgb FailFg,
     Rgb DurationFg,
+    Rgb TimeFg,
     bool Powerline,
     string SeparatorGlyph,
     bool ShowDuration,
@@ -41,6 +42,7 @@ public sealed record PromptStyle(
                 new(0x59, 0xc2, 0xff), new(0xaa, 0xd9, 0x4c), new(0xe6, 0xb4, 0x50), new(0xff, 0x33, 0x33),
                 new(0xe6, 0xb4, 0x50), new(0xe6, 0xb4, 0x50), new(0xaa, 0xd9, 0x4c),
                 new(0xaa, 0xd9, 0x4c), new(0xff, 0x33, 0x33), new(0xe6, 0xb4, 0x50),
+                new(0xdd, 0xdd, 0xdd), // time block: light bg, dark text (p10k Rainbow 7/0)
                 Powerline: true, glyph, ShowDuration: true,
                 BlockText: Dark, DirBlockText: Light),
             // p10k Classic: one dark-grey ribbon with coloured foreground text.
@@ -48,17 +50,20 @@ public sealed record PromptStyle(
                 new(0x00, 0x87, 0xaf), new(0x5f, 0xd7, 0x00), new(0xd7, 0xaf, 0x00), new(0xff, 0x00, 0x00),
                 new(0xd7, 0xaf, 0x00), new(0xd7, 0xaf, 0x00), new(0x00, 0xaf, 0xff),
                 new(0x5f, 0xd7, 0x00), new(0xff, 0x00, 0x00), new(0xa8, 0xa8, 0xa8),
+                new(0x5f, 0x87, 0x87), // p10k TIME_FOREGROUND=66
                 Powerline: true, glyph, ShowDuration: true,
                 SharedBackground: new(0x44, 0x44, 0x44), BlockText: Dark, DirBlockText: Light),
             PromptPreset.Pure => new PromptStyle(
                 new(0x9e, 0x9e, 0x9e), new(0x9e, 0x9e, 0x9e), new(0x9e, 0x9e, 0x9e), new(0x9e, 0x9e, 0x9e),
                 new(0x9e, 0x9e, 0x9e), new(0x9e, 0x9e, 0x9e), new(0x9e, 0x9e, 0x9e),
                 new(0x9e, 0x9e, 0x9e), new(0xd7, 0x5f, 0x5f), new(0x9e, 0x9e, 0x9e),
+                new(0x9e, 0x9e, 0x9e), // same grey as the rest of Pure
                 Powerline: false, glyph, ShowDuration: false),
             _ => new PromptStyle(
                 new(0x5f, 0xaf, 0xd7), new(0x87, 0xd7, 0x87), new(0xff, 0xd7, 0x87), new(0xff, 0x87, 0x87),
                 new(0x87, 0xd7, 0x87), new(0xff, 0xd7, 0x87), new(0x87, 0xaf, 0xd7),
                 new(0x5f, 0xd7, 0x87), new(0xe0, 0x5f, 0x5f), new(0xff, 0xd7, 0x87),
+                new(0x5f, 0x87, 0x87), // p10k TIME_FOREGROUND=66
                 Powerline: false, glyph, ShowDuration: true),
         };
         return style with { Mode = mode };
@@ -186,16 +191,51 @@ public sealed record PromptStyle(
     }
 
     /// <summary>A right-aligned block: left-pointing cap instead of a trailing separator.</summary>
-    public string RightBlock(string text, Rgb role)
+    public string RightBlock(string text, Rgb role) => RightBlockRuns([(text, role)]);
+
+    /// <summary>
+    /// Right prompt content: one or more runs after a left-pointing cap (p10k draws the
+    /// duration there, then the current time). Plain styles emit coloured runs; Classic keeps
+    /// every run on its shared ribbon with a thin left-pointing separator; Rainbow gives each
+    /// run its own block, with the next block's background shaping the seam arrow.
+    /// </summary>
+    public string RightBlockRuns(IReadOnlyList<(string Text, Rgb Role)> runs)
     {
-        if (!Powerline) return Fg(role) + " " + text + Ansi.Reset;
-        Rgb bg = SharedBackground ?? role;
-        Rgb fg = SharedBackground.HasValue ? role : BlockText;
+        if (runs.Count == 0) return "";
+        if (!Powerline)
+        {
+            var plain = new StringBuilder();
+            foreach (var run in runs)
+                plain.Append(Fg(run.Role)).Append(' ').Append(run.Text).Append(Ansi.Reset);
+            return plain.ToString();
+        }
         string cap = SeparatorGlyph == ">" ? "<" : "\uE0B2";
-        var sb = new StringBuilder(text.Length + 40);
-        sb.Append(Fg(bg)).Append(cap).Append(Ansi.Reset)
-          .Append(Bg(bg)).Append(Fg(fg))
-          .Append(' ').Append(text).Append(' ').Append(Ansi.Reset);
-        return sb.ToString();
+        if (SharedBackground is Rgb shared)
+        {
+            var sb = new StringBuilder(128);
+            sb.Append(Fg(shared)).Append(cap).Append(Ansi.Reset).Append(Bg(shared));
+            for (int i = 0; i < runs.Count; i++)
+            {
+                if (i > 0)
+                    sb.Append(' ').Append(Fg(SubSeparator)).Append(RightSubGlyph).Append(' ');
+                sb.Append(Fg(runs[i].Role)).Append(' ').Append(runs[i].Text);
+            }
+            sb.Append(' ').Append(Ansi.Reset);
+            return sb.ToString();
+        }
+        var blocks = new StringBuilder(160);
+        for (int i = 0; i < runs.Count; i++)
+        {
+            Rgb bg = runs[i].Role;
+            if (i == 0)
+                blocks.Append(Fg(bg)).Append(cap).Append(Ansi.Reset);
+            else
+                blocks.Append(Fg(bg)).Append(cap); // seam: drawn on the previous block's background
+            blocks.Append(Bg(bg)).Append(Fg(BlockText)).Append(' ').Append(runs[i].Text).Append(' ');
+        }
+        blocks.Append(Ansi.Reset);
+        return blocks.ToString();
     }
+
+    private string RightSubGlyph => SeparatorGlyph == ">" ? "<" : "\uE0B3";
 }

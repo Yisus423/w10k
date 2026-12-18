@@ -19,6 +19,7 @@ public class ConfigTests
         Assert.False(cfg.TwoLine);
         Assert.False(cfg.TransientPrompt);
         Assert.False(cfg.RightPrompt);
+        Assert.Equal(TimeFormat.None, cfg.TimeFormat);
         Assert.Equal(2000, cfg.DurationThresholdMs);
         Assert.Equal(50, cfg.WaitBudgetMs);
     }
@@ -36,6 +37,7 @@ public class ConfigTests
                 TwoLine = true,
                 TransientPrompt = true,
                 RightPrompt = true,
+                TimeFormat = TimeFormat.Hour12,
                 DurationThresholdMs = 3000,
                 WaitBudgetMs = 80,
             };
@@ -48,6 +50,7 @@ public class ConfigTests
             Assert.True(loaded.TwoLine);
             Assert.True(loaded.TransientPrompt);
             Assert.True(loaded.RightPrompt);
+            Assert.Equal(TimeFormat.Hour12, loaded.TimeFormat);
             Assert.Equal(3000, loaded.DurationThresholdMs);
             Assert.Equal(80, loaded.WaitBudgetMs);
         }
@@ -66,6 +69,64 @@ public class ConfigTests
         }
         finally { if (File.Exists(path)) File.Delete(path); }
     }
+
+    [Fact]
+    public void TimeFormat_RoundTripsAndWritesName()
+    {
+        string path = TempPath();
+        try
+        {
+            new W10kConfig { TimeFormat = TimeFormat.Hour24 }.Save(path);
+            Assert.Contains("\"Hour24\"", File.ReadAllText(path));
+            Assert.Equal(TimeFormat.Hour24, W10kConfig.Load(path).TimeFormat);
+        }
+        finally { if (File.Exists(path)) File.Delete(path); }
+    }
+
+    [Fact]
+    public void RenderPreview_ShowsCurrentTimeInP10kFormat()
+    {
+        string cache = Path.Combine(Path.GetTempPath(), "w10k-time-" + Guid.NewGuid().ToString("N") + ".json");
+        var eng = new Engine("unused-root", store: new StatusCacheStore(cache), config: new W10kConfig());
+        try
+        {
+            Assert.DoesNotContain("16:23:42", Plain(eng.RenderPreview(100)));
+
+            // The wizard preview pins p10k's sample time: 16:23:42 / 04:23:42 PM.
+            eng.ApplyConfig(new W10kConfig { TimeFormat = TimeFormat.Hour24 });
+            Assert.Contains("16:23:42", Plain(eng.RenderPreview(100)));
+
+            eng.ApplyConfig(new W10kConfig { TimeFormat = TimeFormat.Hour12 });
+            Assert.Contains("04:23:42 PM", Plain(eng.RenderPreview(100)));
+        }
+        finally { eng.Dispose(); if (File.Exists(cache)) File.Delete(cache); }
+    }
+
+    [Fact]
+    public void RenderPreview_TimeFollowsRightPromptOrStaysInline()
+    {
+        string cache = Path.Combine(Path.GetTempPath(), "w10k-tpos-" + Guid.NewGuid().ToString("N") + ".json");
+        var cfg = new W10kConfig { RightPrompt = true, DurationThresholdMs = 1000, TimeFormat = TimeFormat.Hour24 };
+        var eng = new Engine("unused-root", store: new StatusCacheStore(cache), config: cfg);
+        try
+        {
+            string s = eng.RenderPreview(100);
+            string plain = Plain(s);
+            int dur = plain.IndexOf("3s", StringComparison.Ordinal);
+            int time = plain.IndexOf("16:23:42", StringComparison.Ordinal);
+            Assert.True(dur >= 0 && time > dur, "right prompt shows duration then time");
+            Assert.True(Ansi.VisibleLength(s) <= 100, $"visible {Ansi.VisibleLength(s)} > 100");
+
+            // No right prompt: the time stays inline, before the prompt sign.
+            eng.ApplyConfig(new W10kConfig { RightPrompt = false, TimeFormat = TimeFormat.Hour24 });
+            string inline = Plain(eng.RenderPreview(100));
+            int inlineTime = inline.IndexOf("16:23:42", StringComparison.Ordinal);
+            Assert.True(inlineTime > 0 && inlineTime < inline.IndexOf('\u276f'), "inline time comes before the sign");
+        }
+        finally { eng.Dispose(); if (File.Exists(cache)) File.Delete(cache); }
+    }
+
+    private static string Plain(string s) => System.Text.RegularExpressions.Regex.Replace(s, "\x1b\\[[0-9;]*m", "");
 
     [Fact]
     public void Load_UnknownPreset_FallsBackToDefaults_WithoutThrowing()
