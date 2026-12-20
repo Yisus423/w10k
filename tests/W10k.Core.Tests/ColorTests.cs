@@ -5,7 +5,8 @@ using Xunit;
 
 namespace W10k.Core.Tests;
 
-// S14: 256-color mode. Palettes still come from RGB; in Ansi256 every SGR is an xterm index.
+// S14/S17/S18: color depth and p10k palette roles. Theme slots are always basic SGR;
+// xterm indices become RGB in TrueColor, their index in Ansi256 and nearest basic in Ansi8.
 public class ColorTests
 {
     [Fact]
@@ -50,15 +51,14 @@ public class ColorTests
     {
         Assert.Equal("\x1b[34m", Ansi.Fg8(4));
         Assert.Equal("\x1b[42m", Ansi.Bg8(2));
-        Assert.Equal(4, Ansi8.Nearest(new Rgb(0x5f, 0xaf, 0xd7)));  // Lean dir -> blue
-        Assert.Equal(2, Ansi8.Nearest(new Rgb(0x87, 0xd7, 0x87)));  // Lean clean -> green
-        Assert.Equal(3, Ansi8.Nearest(new Rgb(0xff, 0xd7, 0x87)));  // Lean dirty/duration -> yellow
-        Assert.Equal(1, Ansi8.Nearest(new Rgb(0xff, 0x87, 0x87)));  // conflict -> red
-        Assert.Equal(6, Ansi8.Nearest(new Rgb(0x5f, 0x87, 0x87)));  // time -> cyan
-        Assert.Equal(7, Ansi8.Nearest(new Rgb(0x9e, 0x9e, 0x9e)));  // Pure grey -> white
+        Assert.Equal(4, Ansi8.Nearest(Xterm256.Value(31)));  // Lean dir (31) -> blue
+        Assert.Equal(2, Ansi8.Nearest(Xterm256.Value(76)));  // Lean clean (76) -> green
+        Assert.Equal(3, Ansi8.Nearest(Xterm256.Value(178))); // Lean dirty/duration (178) -> yellow
+        Assert.Equal(1, Ansi8.Nearest(Xterm256.Value(196))); // conflict (196) -> red
+        Assert.Equal(6, Ansi8.Nearest(Xterm256.Value(66)));  // time (66) -> cyan
+        Assert.Equal(7, Ansi8.Nearest(Xterm256.Value(242))); // Pure grey (242) -> white
         Assert.Equal(0, Ansi8.Nearest(new Rgb(0x13, 0x17, 0x21)));  // dark block text -> black
-        Assert.Equal(4, Ansi8.Nearest(new Rgb(0x00, 0x87, 0xaf)));  // Classic dir -> blue
-        Assert.Equal(2, Ansi8.Nearest(new Rgb(0xaa, 0xd9, 0x4c)));  // Rainbow clean -> green
+        Assert.Equal(2, Ansi8.Nearest(new Rgb(0xaa, 0xd9, 0x4c)));  // Rainbow lime -> green
     }
 
     [Fact]
@@ -78,9 +78,14 @@ public class ColorTests
         var style = PromptStyle.ForPreset(PromptPreset.Lean, PromptSeparator.Nerd, ColorMode.Ansi256);
         Assert.Equal(ColorMode.Ansi256, style.Mode);
         string block = style.Block("~/x", style.DirFg);
-        Assert.Contains("\x1b[38;5;74m", block);
+        Assert.Contains("\x1b[38;5;31m", block);
         Assert.DoesNotContain(";2;", block, StringComparison.Ordinal);
         Assert.Equal(ColorMode.TrueColor, PromptStyle.ForPreset(PromptPreset.Lean, PromptSeparator.Nerd).Mode);
+        // Theme colors emit basic SGR in every mode: only the terminal knows their RGB.
+        var rainbow = PromptStyle.ForPreset(PromptPreset.Rainbow, PromptSeparator.Nerd, ColorMode.Ansi256);
+        Assert.Equal("\x1b[34m", rainbow.Fg(PromptColor.Theme(4)));
+        Assert.Equal("\x1b[44m", rainbow.Bg(PromptColor.Theme(4)));
+        Assert.Equal("\x1b[38;2;0;135;175m", PromptStyle.ForPreset(PromptPreset.Lean, PromptSeparator.Nerd).Fg(PromptColor.Xterm(31)));
     }
 
     [Fact]
@@ -140,9 +145,10 @@ public class ColorTests
         string joined = style.JoinTransitions(dir + git);
 
         static string Plain(string s) => System.Text.RegularExpressions.Regex.Replace(s, "\x1b\\[[0-9;]*m", "");
-        // The arrow moved but no text did; the next block's 256 bg is what follows the reset.
+        // The arrow moved but no text did; Rainbow's next block uses the theme slot (3 = yellow)
+        // and the dir block's arrow is drawn on that bg with the theme blue foreground.
         Assert.Equal(Plain(dir + git), Plain(joined));
-        Assert.Contains("\x1b[0m\x1b[48;5;", joined);
+        Assert.Contains("\x1b[0m\x1b[43m\x1b[34m", joined);
         Assert.DoesNotContain(";2;", joined, StringComparison.Ordinal);
     }
 
@@ -206,6 +212,54 @@ public class ColorTests
         static string Plain(string s) => System.Text.RegularExpressions.Regex.Replace(s, "\x1b\\[[0-9;]*m", "");
         Assert.Equal(Plain(dir + git), Plain(joined));
         Assert.Contains("\x1b[0m\x1b[43m\x1b[34m\uE0B0", joined); // arrow on modified (yellow) block bg
+    }
+
+    [Fact]
+    public void Render_ThemePresetsKeepBasicThemeSgrInTrueColor()
+    {
+        var style = PromptStyle.ForPreset(PromptPreset.Rainbow, PromptSeparator.Nerd, ColorMode.TrueColor);
+        var ctx = new PromptContext
+        {
+            Cwd = @"C:\work\demo",
+            Success = true,
+            DurationMs = 3200,
+            DurationThresholdMs = 2000,
+            Style = style,
+            Git = new GitStatusResponse { HasRepo = true, LocalBranch = "main", NumStaged = 1 },
+        };
+        string dir = new DirectorySegment().Render(ctx)!;
+        Assert.Contains("\x1b[44m", dir);          // theme blue bg (ANSI 4)
+        Assert.Contains("\x1b[34m", dir);          // theme blue arrow after the block
+        Assert.Contains("\x1b[38;2;228;228;228m", dir); // xterm 254 text stays 24-bit
+        string git = new GitSegment().Render(ctx)!;
+        Assert.Contains("\x1b[43m", git);          // dirty block uses theme yellow bg (ANSI 3)
+        Assert.Contains("\x1b[30m", git);          // block text is theme black (ANSI 0)
+        Assert.DoesNotContain("\x1b[38;5;", dir + git, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Render_LeanIn256_EmitsOnlyIndexedSgr()
+    {
+        var style = PromptStyle.ForPreset(PromptPreset.Lean, PromptSeparator.Nerd, ColorMode.Ansi256);
+        var ctx = new PromptContext
+        {
+            Cwd = @"C:\work\demo",
+            Success = true,
+            DurationMs = 3200,
+            DurationThresholdMs = 2000,
+            TimeFormat = TimeFormat.Hour24,
+            Now = new DateTime(2026, 12, 17, 16, 23, 42),
+            Style = style,
+            Git = new GitStatusResponse { HasRepo = true, LocalBranch = "main", NumStaged = 1 },
+        };
+        string prompt = new DirectorySegment().Render(ctx)!
+            + new GitSegment().Render(ctx)!
+            + new DurationSegment().Render(ctx)!
+            + new TimeSegment().Render(ctx)!
+            + new StatusSegment().Render(ctx)!;
+        Assert.Contains("\x1b[38;5;31m", prompt);  // dir 31
+        Assert.DoesNotMatch(@"\x1b\[(3[0-7]|4[0-7])m", prompt);
+        Assert.DoesNotContain(";2;", prompt, StringComparison.Ordinal);
     }
 
     [Theory]

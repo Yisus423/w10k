@@ -1,6 +1,6 @@
 # w10k handoff — next sessions (2026-12-16)
 
-State: branch `feat/w10k-v1`, HEAD: tip of `feat/w10k-v1`, module version 0.3.8 (0.3.8 installed side-by-side; older shells keep running until restart). Unpushed commits exist; push/PR/merge stay user decisions. Current behavior specs live in `odd/tasks/w10k.md` (S1–S17, T1–T32, L1–L39). Worktree is clean apart from this untracked file.
+State: branch `feat/w10k-v1`, HEAD: tip of `feat/w10k-v1`, module version 0.3.9 (0.3.9 installed side-by-side; older shells keep running until restart). Unpushed commits exist; push/PR/merge stay user decisions. Current behavior specs live in `odd/tasks/w10k.md` (S1–S18, T1–T33, L1–L40). Worktree is clean after the palette parity commit.
 
 ## Session 1 — Shell startup performance (done 2026-12-16, commit `296c580`)
 
@@ -11,6 +11,18 @@ Correction to the earlier numbers: `Add-Type -Path` was ~16 ms warm (224 ms on t
 Installed 0.3.0: psm1/psd1 updated; `W10k.Core.dll` copy was refused because a running pwsh holds it (same C# source). Rerun `scripts/install.ps1 -Force -NoProfileImport` after closing all PowerShell windows to refresh the binary.
 
 Remaining warm W10k import cost: Engine.Start ~70 ms, W10kConfig.Load ~42 ms, glyph check ~17 ms, manifest+parse ~100 ms. Most of the profile startup is still `Terminal-Icons` (~1.8 s) and `zoxide` (~0.85 s); ask before touching.
+
+## Palette parity with p10k/tide (done 2026-12-19, 0.3.9)
+
+Verification of user's question found w10k's presets did NOT match p10k or tide: Lean used a custom pastel palette, Classic only partially matched, Rainbow hardcoded Ayu RGBs, Pure used grey 247 and wrong prompt colors. Implemented `PromptColor` (`Rgb` / `Xterm(16-255)` / `Theme(0-7)`) and retargeted every preset to p10k's exact wizard/config roles:
+
+- **Lean**: dir 31, clean 76, modified/staged/unstaged 178, conflict 196, untracked 39, prompt ok 76/error 196, duration 101, time 66 (all Xterm). p10k's separate STATUS segment (70/160) is not a w10k segment; its prompt char is 76/196.
+- **Classic**: same roles on shared ribbon bg 238 with block text 248; duration 101, time 66 (all Xterm).
+- **Rainbow**: dir bg Theme 4 + Xterm 254 text; VCS clean bg Theme 2, modified bg Theme 3, conflict count Theme 1, block text Theme 0; duration bg Theme 3 with Theme 0 text; time bg Theme 7 with Theme 0 text; prompt 76/196 Xterm.
+- **Pure**: dir Theme 4, VCS/time Xterm 242, prompt Theme 5/1, duration Theme 3; duration disabled/time hidden as before.
+- Rendering: `Theme` roles always emit basic SGR (`\e[3Xm`/`\e[4Xm`) in every mode, so Rainbow/Pure follow the terminal scheme (Ayu Gold) instead of baking RGB. `Xterm` roles emit 24-bit RGB in TrueColor, the index in Ansi256, and nearest basic via `Ansi8.Nearest` in Ansi8.
+- Tide's named palette (0087AF/31, 5FD700/76, D7AF00/178, 00AFFF/39, 5FAF00/70) matches Lean/Classic roles.
+- Evidence: 109/109 C# tests; `tests/colors-sim.ps1` 12/12 PASS (also clears NO_COLOR/TERM=dumb so redirected hosts keep SGR; theme slots basic in TrueColor/256, Rainbow 256 has no truecolor, Lean 256 indices only, Lean 8 basic only); time/duration/stale sims PASS; ConPTY wizard run saved `Ansi8` and previewed step 3; built `out/W10k-o3`; installed 0.3.9 side-by-side and probed installed module (version, doctor `colors TrueColor (auto)`, prompts in truecolor/256/8). See `odd/tasks/w10k.md` T33/L40. Review assess (`--base-ref ffd9776 --committed-only`): `medium` (`executable_change`), `review_due: false`, `under_budget`.
 
 ## Preset parity (done 2026-12-16, commit `ceaa2ba`)
 
@@ -48,7 +60,7 @@ The old 0.3.0 DLL was locked by the Herdr shell and the Windows Terminal shell, 
 
 - User: p10k's wizard also has the prompt-colors choice; checked the clone: `internal/wizard.zsh` `ask_color_scheme` (lines 960-1004) asks "Prompt Colors" with `(1) 256 colors.` / `(2) 8 colors.` for Lean (Pure gets Original/Snazzy; Classic asks Prompt Color).
 - w10k wizard step 3 **Prompt Colors** (right after style, before height): `(1) TrueColor (24-bit).` / `(2) 256 colors.`, each with its live preview. Steps 4-8: height, transient, right prompt, time, finish.
-- `W10kConfig.ColorMode` is `ColorPreference`: `Auto` (default), `TrueColor`, `Ansi256` (serialized by name). `ColorSupport.Resolve(ColorPreference, forced, ...)` / `Detect(preference)`: `W10K_COLOR_MODE` env force, then non-Auto config, then terminal detection. `w10k doctor` prints source `W10K_COLOR_MODE=...`, `config=<pref>` or `auto`.
+- `W10kConfig.ColorMode` is `ColorPreference`: `Auto` (default), `TrueColor`, `Ansi256`, `Ansi8` (serialized by name). `ColorSupport.Resolve(ColorPreference, forced, ...)` / `Detect(preference)`: `W10K_COLOR_MODE` env force, then non-Auto config, then terminal detection. `w10k doctor` prints source `W10K_COLOR_MODE=...`, `config=<pref>` or `auto`.
 - Evidence: 96/96 C# tests (new ColorTests preference theory + ConfigTests round-trip/default/name), `tests/colors-sim.ps1` 6 cases PASS (new: config TrueColor over TERM, config Ansi256 over WT), time/duration sims PASS; ConPTY wizard run shows step 3 previews and saved JSON `"ColorMode": "TrueColor"`. See `odd/tasks/w10k.md` T31/L38.
 
 ## Prompt colors: visible 8-color option (done 2026-12-18)
@@ -63,7 +75,7 @@ The old 0.3.0 DLL was locked by the Herdr shell and the Windows Terminal shell, 
 Why: user calls the current config "horrible": a single JSON blob, not extensible like tide/p10k.
 
 Current state:
-- `src/W10k.Core/W10kConfig.cs` has `Version`, `Preset` (Lean/Classic/Rainbow/Pure), `Separator` (Nerd/Ascii), `TwoLine`, `TransientPrompt`, `RightPrompt`, `TimeFormat` (None/Hour12/Hour24), `ColorMode` (Auto/TrueColor/Ansi256), `DurationThresholdMs`, `WaitBudgetMs`.
+- `src/W10k.Core/W10kConfig.cs` has `Version`, `Preset` (Lean/Classic/Rainbow/Pure), `Separator` (Nerd/Ascii), `TwoLine`, `TransientPrompt`, `RightPrompt`, `TimeFormat` (None/Hour12/Hour24), `ColorMode` (Auto/TrueColor/Ansi256/Ansi8), `DurationThresholdMs`, `WaitBudgetMs`.
 - Stored as JSON at `~/.config/w10k/w10k.json`; `W10K_CONFIG_PATH` overrides the path; malformed/missing file falls back to defaults; `w10k configure` saves it.
 - `SPEC.md` mentions configurable `LeftSegments`/`RightSegments` and says `w10k configure` generates `~/.config/w10k/w10k.json`; update spec if storage changes.
 
@@ -84,7 +96,7 @@ User's release list (2026-12-17); the same items are documented in README "Befor
 1. **Environment-variable configuration + extensible segments + theme colors.** Session 2 below; personal palettes (Ayu) live in the user's dotfiles, not the presets; keep the JSON as a migration path only.
 2. **CI or a disposable Windows environment.** Install from scratch and run the C# suite, the installer simulations and the piped prompt scripts, so a release cannot depend on this machine's fonts, encoding or shell setup. This absorbs backlog R3-2 (durable Pester tests).
 
-Done: 256-color output mode (0.3.5), current time segment + wizard step (0.3.6), prompt-colors wizard step + ColorMode config (0.3.7) and 8-color ANSI option (0.3.8), see above.
+Done: 256-color output mode (0.3.5), current time segment + wizard step (0.3.6), prompt-colors wizard step + ColorMode config (0.3.7), 8-color ANSI option (0.3.8) and p10k/tide palette parity (0.3.9), see above.
 ## Backlog (native-review follow-ups, not started)
 
 - Staging/rollback for partial install copies (`scripts/install.ps1`, R4-1 deeper half).

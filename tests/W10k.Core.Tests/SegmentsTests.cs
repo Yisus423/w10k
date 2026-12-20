@@ -66,10 +66,10 @@ public class SegmentsTests
         Assert.Contains("!3", plain);
         Assert.Contains("?4", plain);
         // p10k Rainbow: one VCS block, not one block per counter.
-        Assert.Single(Regex.Matches(s, "\x1b\\[48;").Cast<Match>());
-        // Dirty repo uses the modified yellow background and dark text inside the block.
-        Assert.Contains("\x1b[48;2;230;180;80m", s);
-        Assert.Contains("\x1b[38;2;19;23;33m", s);
+        Assert.Single(Regex.Matches(s, "\x1b\\[4[0-7]m").Cast<Match>());
+        // Dirty repo uses the theme's yellow background (ANSI 3) and black text (ANSI 0).
+        Assert.Contains("\x1b[43m", s);
+        Assert.Contains("\x1b[30m", s);
     }
 
     [Fact]
@@ -82,8 +82,8 @@ public class SegmentsTests
             Git = new GitStatusResponse { HasRepo = true, LocalBranch = "main" }
         };
         string s = new GitSegment().Render(ctx)!;
-        Assert.Contains("\x1b[48;2;170;217;76m", s);
-        Assert.DoesNotContain("\x1b[48;2;230;180;80m", s);
+        Assert.Contains("\x1b[42m", s); // theme green (ANSI 2)
+        Assert.DoesNotContain("\x1b[43m", s);
     }
 
     [Fact]
@@ -96,8 +96,8 @@ public class SegmentsTests
             Git = new GitStatusResponse { HasRepo = true, LocalBranch = "main", NumUntracked = 4 }
         };
         string s = new GitSegment().Render(ctx)!;
-        Assert.Contains("\x1b[48;2;170;217;76m", s);
-        Assert.DoesNotContain("\x1b[48;2;230;180;80m", s);
+        Assert.Contains("\x1b[42m", s); // theme green (ANSI 2)
+        Assert.DoesNotContain("\x1b[43m", s);
         Assert.Contains("?4", Plain(s));
     }
 
@@ -112,7 +112,7 @@ public class SegmentsTests
         };
         string s = new GitSegment().Render(ctx)!;
         int yellow = s.IndexOf("\x1b[38;2;215;175;0m", StringComparison.Ordinal);
-        int green = s.IndexOf("\x1b[38;2;95;215;0m", StringComparison.Ordinal);
+        int green = s.IndexOf("\x1b[38;2;95;215;0m", StringComparison.Ordinal); // 76
         int blue = s.IndexOf("\x1b[38;2;0;175;255m", StringComparison.Ordinal);
         int main = s.IndexOf("main", StringComparison.Ordinal);
         Assert.True(green >= 0 && green < main, "branch is green");
@@ -150,10 +150,10 @@ public class SegmentsTests
             Git = new GitStatusResponse { HasRepo = true, LocalBranch = "main" }
         };
         string inline = new DurationSegment().Render(ctx)!;
-        Assert.Contains("\x1b[48;2;230;180;80m", inline);
+        Assert.Contains("\x1b[43m", inline); // theme yellow block
         Assert.Contains("3s", Plain(inline));
         string right = new DurationSegment().RenderRight(ctx)!;
-        Assert.StartsWith("\x1b[38;2;230;180;80m\uE0B2", right);
+        Assert.StartsWith("\x1b[33m\uE0B2", right);
         Assert.Contains("3s", Plain(right));
     }
 
@@ -218,11 +218,11 @@ public class SegmentsTests
             Style = PromptStyle.ForPreset(PromptPreset.Rainbow, PromptSeparator.Nerd),
         };
         string inline = new TimeSegment().Render(ctx)!;
-        Assert.Contains("\x1b[48;2;221;221;221m", inline);
-        Assert.Contains("\x1b[38;2;19;23;33m", inline);
+        Assert.Contains("\x1b[47m", inline); // theme white block
+        Assert.Contains("\x1b[30m", inline);
         Assert.Contains("16:23:42", Plain(inline));
         string right = new TimeSegment().RenderRight(ctx)!;
-        Assert.StartsWith("\x1b[38;2;221;221;221m\uE0B2", right);
+        Assert.StartsWith("\x1b[37m\uE0B2", right);
     }
 
     [Fact]
@@ -233,16 +233,16 @@ public class SegmentsTests
         string ribbon = classic.RightBlockRuns([("3s", classic.DurationFg), ("16:23:42", classic.TimeFg)]);
         Assert.Single(Regex.Matches(ribbon, "\x1b\\[48;").Cast<Match>());
         Assert.Contains("\uE0B3", ribbon);
-        Assert.Contains("\x1b[38;2;168;168;168m 3s", ribbon);
-        Assert.Contains("\x1b[38;2;95;135;135m 16:23:42", ribbon);
+        Assert.Contains("\x1b[38;2;135;135;95m 3s", ribbon); // 101
+        Assert.Contains("\x1b[38;2;95;135;135m 16:23:42", ribbon); // 66
 
         // Rainbow: duration block then time block; the seam arrow is drawn on the previous bg.
         var rainbow = PromptStyle.ForPreset(PromptPreset.Rainbow, PromptSeparator.Nerd);
         string blocks = rainbow.RightBlockRuns([("3s", rainbow.DurationFg), ("16:23:42", rainbow.TimeFg)]);
-        Assert.StartsWith("\x1b[38;2;230;180;80m\uE0B2", blocks);
-        Assert.Contains("\x1b[48;2;230;180;80m", blocks);
-        Assert.Contains("\x1b[38;2;221;221;221m\uE0B2", blocks);
-        Assert.Contains("\x1b[48;2;221;221;221m", blocks);
+        Assert.StartsWith("\x1b[33m\uE0B2", blocks);
+        Assert.Contains("\x1b[43m", blocks);
+        Assert.Contains("\x1b[37m\uE0B2", blocks);
+        Assert.Contains("\x1b[47m", blocks);
         Assert.Equal(2, Regex.Matches(blocks, "\uE0B2").Count);
         Assert.Contains("16:23:42", Plain(blocks));
 

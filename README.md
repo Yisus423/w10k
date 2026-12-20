@@ -76,30 +76,41 @@ Two different causes, both checked by `w10k doctor`:
 
 ## Colors
 
-The presets are defined in 24-bit RGB; what reaches the terminal depends on what
-it supports:
+The presets use p10k's exact palette roles, in two color spaces:
+
+- **Fixed xterm indices** (31 directory, 76 clean/prompt ok, 178 modified/staged,
+  39 untracked, 196 conflict/prompt error, 101 duration, 66 time, 238 Classic
+  ribbon, 242 Pure grey, 254 Rainbow path text). p10k emits them as 24-bit RGB
+  when the terminal supports it, as the xterm index (`\e[38;5;n`) in 256-color
+  mode, and as the nearest basic ANSI color in 8-color mode.
+- **Terminal theme slots 0-7** (Rainbow's blue directory, green clean, yellow
+  modified/duration, white time; Pure's blue, magenta prompt, red failure,
+  yellow duration). These always emit basic SGR (`\e[3Xm` / `\e[4Xm`) in
+  every color mode, exactly like p10k's `%4F` / `%2F`: the terminal's own
+  scheme (for example Ayu Gold) decides the RGB, so Rainbow and Pure adapt to
+  it instead of baking a theme into the prompt.
+
+What reaches the terminal still follows the resolved color mode:
 
 - **TrueColor** (`\e[38;2;r;g;b`) when the terminal says so: Windows Terminal
   (`WT_SESSION`), VS Code (`TERM_PROGRAM=vscode`), WezTerm, iTerm2, or
   `COLORTERM`/`TERM` containing `truecolor`/`24bit`.
-- **xterm 256-color** (`\e[38;5;n`) everywhere else. Each RGB value maps to
-  the nearest entry of the 6x6x6 cube or the gray ramp (indices 16-255, never
-  0-15, because those are your terminal's theme colors). The Lean and Classic
-  palettes already use cube levels, so they map to their exact indices.
-- **8 colors** (`\e[3Xm` / `\e[4Xm`, basic ANSI) when picked in the wizard:
-  each palette role maps by hue to the terminal theme's own 8 colors (blue
-  directory, green clean, yellow dirty/duration, red conflict, cyan time). This
-  is p10k's "8 colors" look: because those colors come from your theme, it is
-  visibly different from the 24-bit and 256-color palettes.
+- **xterm 256-color** (`\e[38;5;n`) everywhere else. Fixed roles use their
+  exact palette index; theme slots stay basic SGR.
+- **8 colors** (`\e[3Xm` / `\e[4Xm`) when picked in the wizard: fixed roles
+  map by nearest basic ANSI color (blue directory, green clean, yellow
+  dirty/duration, red conflict, cyan time), like p10k's 8-color style. Theme
+  slots are already basic.
 
 `W10K_COLOR_MODE` forces a mode: `truecolor`, `256` or `8`. It is read when
 the module imports and on every configuration apply. The wizard's step 3
 **Prompt colors** (p10k's `Prompt Colors`) saves `ColorMode` in the config:
 `Auto` (terminal detection, the default), `TrueColor`, `Ansi256` or `Ansi8`.
 Precedence is `W10K_COLOR_MODE`, then a non-`Auto` `ColorMode`, then terminal
-detection. `w10k doctor` prints the resolved mode and where it came from. Theme overrides (such as the Ayu Gold
-scheme) belong in your own dotfiles, through the environment-variable
-configuration described below - they are not baked into the presets.
+detection. `w10k doctor` prints the resolved mode and where it came from.
+Theme overrides (such as the Ayu Gold scheme) belong in your own dotfiles,
+through the environment-variable configuration described below - they are not
+baked into the presets.
 
 ## How it works
 

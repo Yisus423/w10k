@@ -304,12 +304,12 @@ public class ConfigTests
         {
             string s = eng.RenderPreview(100);
             string plain = System.Text.RegularExpressions.Regex.Replace(s, "\x1b\\[[0-9;]*m", "");
-            Assert.Contains("\x1b[48;2;89;194;255m", s);  // blue directory block
-            Assert.Contains("\x1b[38;2;221;221;221m", s); // light path text
+            Assert.Contains("\x1b[44m", s);  // blue theme directory block (ANSI 4, adapts to scheme)
+            Assert.Contains("\x1b[38;2;228;228;228m", s); // light path text (xterm 254)
             Assert.Contains("3s", plain);
-            Assert.Contains("\x1b[38;2;230;180;80m\uE0B2", s); // right duration block with left cap
+            Assert.Contains("\x1b[33m\uE0B2", s); // right duration block with left cap (theme yellow 3)
             // Seamless transition: the directory arrow is drawn on the next block's yellow bg.
-            Assert.Contains("\x1b[48;2;230;180;80m\x1b[38;2;89;194;255m\uE0B0", s);
+            Assert.Contains("\x1b[43m\x1b[34m\uE0B0", s);
             Assert.True(Ansi.VisibleLength(s) <= 100, $"visible {Ansi.VisibleLength(s)} > 100");
         }
         finally { eng.Dispose(); if (File.Exists(cache)) File.Delete(cache); }
@@ -341,8 +341,9 @@ public class ConfigTests
         try
         {
             string s = eng.RenderPreview(100);
-            Assert.Contains("\x1b[48;5;", s);
-            Assert.Contains("\x1b[38;5;", s);
+            // Rainbow's blocks are theme ANSI slots (basic SGR); its fixed roles use 256 indices.
+            Assert.Contains("\x1b[44m", s);
+            Assert.Contains("\x1b[38;5;254m", s);
             Assert.DoesNotContain(";2;", s, StringComparison.Ordinal);
             Assert.Contains("3s", s);
             Assert.True(Ansi.VisibleLength(s) <= 100, $"visible {Ansi.VisibleLength(s)} > 100");
@@ -362,17 +363,55 @@ public class ConfigTests
     }
 
     [Fact]
-    public void Style_ClassicUsesExactP10k256Palette()
+    public void Style_ClassicUsesExactP10kPalette()
     {
         var c = PromptStyle.ForPreset(PromptPreset.Classic, PromptSeparator.Nerd);
         Assert.Equal("\uE0B0", c.SeparatorGlyph);
-        Assert.Equal(new Rgb(0x00, 0x87, 0xaf), c.DirFg);        // 31
-        Assert.Equal(new Rgb(0x5f, 0xd7, 0x00), c.CleanFg);       // 76
-        Assert.Equal(new Rgb(0xd7, 0xaf, 0x00), c.DirtyFg);       // 178
-        Assert.Equal(new Rgb(0xff, 0x00, 0x00), c.ConflictFg);    // 196
-        Assert.Equal(new Rgb(0x00, 0xaf, 0xff), c.UntrackedFg);   // 39
-        Assert.Equal(new Rgb(0xa8, 0xa8, 0xa8), c.DurationFg);    // 248
-        Assert.Equal(new Rgb(0x44, 0x44, 0x44), c.SharedBackground!.Value); // 238
+        Assert.Equal(PromptColor.Xterm(31), c.DirFg);
+        Assert.Equal(PromptColor.Xterm(76), c.CleanFg);
+        Assert.Equal(PromptColor.Xterm(178), c.DirtyFg);
+        Assert.Equal(PromptColor.Xterm(196), c.ConflictFg);
+        Assert.Equal(PromptColor.Xterm(39), c.UntrackedFg);
+        Assert.Equal(PromptColor.Xterm(101), c.DurationFg);      // p10k classic template %101F
+        Assert.Equal(PromptColor.Xterm(66), c.TimeFg);
+        Assert.Equal(PromptColor.Xterm(238), c.SharedBackground!.Value); // 238
+    }
+
+    [Fact]
+    public void Style_LeanClassicRainbowPure_MatchP10kRoles()
+    {
+        // p10k wizard templates: lean/classic use fixed 256 indices; rainbow/pure use the
+        // terminal theme's ANSI slots (so they adapt to the user's scheme instead of baking one).
+        var lean = PromptStyle.ForPreset(PromptPreset.Lean, PromptSeparator.Nerd);
+        Assert.Equal(PromptColor.Xterm(31), lean.DirFg);
+        Assert.Equal(PromptColor.Xterm(76), lean.CleanFg);
+        Assert.Equal(PromptColor.Xterm(178), lean.DirtyFg);
+        Assert.Equal(PromptColor.Xterm(196), lean.ConflictFg);
+        Assert.Equal(PromptColor.Xterm(178), lean.StagedFg);
+        Assert.Equal(PromptColor.Xterm(178), lean.UnstagedFg);
+        Assert.Equal(PromptColor.Xterm(39), lean.UntrackedFg);
+        Assert.Equal(PromptColor.Xterm(76), lean.OkFg);
+        Assert.Equal(PromptColor.Xterm(196), lean.FailFg);
+        Assert.Equal(PromptColor.Xterm(101), lean.DurationFg);
+        Assert.Equal(PromptColor.Xterm(66), lean.TimeFg);
+
+        var rainbow = PromptStyle.ForPreset(PromptPreset.Rainbow, PromptSeparator.Nerd);
+        Assert.Equal(PromptColor.Theme(4), rainbow.DirFg);        // blue dir block
+        Assert.Equal(PromptColor.Theme(2), rainbow.CleanFg);      // green clean/untracked block
+        Assert.Equal(PromptColor.Theme(3), rainbow.DirtyFg);      // yellow modified block
+        Assert.Equal(PromptColor.Theme(1), rainbow.ConflictFg);   // red conflict count
+        Assert.Equal(PromptColor.Theme(3), rainbow.DurationFg);   // yellow duration block
+        Assert.Equal(PromptColor.Theme(7), rainbow.TimeFg);       // white time block
+        Assert.Equal(PromptColor.Theme(0), rainbow.BlockText);    // black text on blocks
+        Assert.Equal(PromptColor.Xterm(254), rainbow.DirBlockText);
+
+        var pure = PromptStyle.ForPreset(PromptPreset.Pure, PromptSeparator.Nerd);
+        Assert.Equal(PromptColor.Theme(4), pure.DirFg);
+        Assert.Equal(PromptColor.Xterm(242), pure.CleanFg);       // grey=242
+        Assert.Equal(PromptColor.Theme(5), pure.OkFg);            // magenta prompt char
+        Assert.Equal(PromptColor.Theme(1), pure.FailFg);          // red prompt char
+        Assert.Equal(PromptColor.Theme(3), pure.DurationFg);
+        Assert.Equal(PromptColor.Xterm(242), pure.TimeFg);
     }
 
     [Fact]

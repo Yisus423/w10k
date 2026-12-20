@@ -15,7 +15,7 @@ public sealed class GitSegment : IPromptSegment
         var s = ctx.Style;
         bool modified = g.NumStaged + g.NumUnstaged + g.NumConflicted > 0;
         bool anyChange = modified || g.NumUntracked > 0;
-        Rgb branchColor = g.NumConflicted > 0 ? s.ConflictFg : anyChange ? s.DirtyFg : s.CleanFg;
+        PromptColor branchColor = g.NumConflicted > 0 ? s.ConflictFg : anyChange ? s.DirtyFg : s.CleanFg;
 
         // ASCII mode is a promise: a console that cannot carry Unicode still gets a usable prompt.
         string up = ctx.Ascii ? "^" : "\u2191";
@@ -30,8 +30,8 @@ public sealed class GitSegment : IPromptSegment
             // p10k: the VCS segment is ONE block; its background carries the repo state
             // (green clean, yellow modified) and the counters live inside it.
             // p10k Rainbow: branch text is black; p10k Classic: branch text is always green.
-            Rgb branchFg = s.SharedBlock ? s.CleanFg : s.BlockText;
-            var runs = new List<(string Text, Rgb Fg)> { (branchText, branchFg) };
+            PromptColor branchFg = s.SharedBlock ? s.CleanFg : s.BlockText;
+            var runs = new List<(string Text, PromptColor Fg)> { (branchText, branchFg) };
             AddRun(runs, s, g.NumConflicted, s.ConflictFg, ctx.Ascii ? "x" : "\u2716", ctx.Limits.MaxConflicted);
             AddRun(runs, s, g.NumStaged, s.StagedFg, "+", ctx.Limits.MaxStaged);
             AddRun(runs, s, g.NumUnstaged, s.UnstagedFg, "!", ctx.Limits.MaxUnstaged);
@@ -51,16 +51,16 @@ public sealed class GitSegment : IPromptSegment
         return sb.ToString();
     }
 
-    private static void AddRun(List<(string Text, Rgb Fg)> runs, PromptStyle s, int count, Rgb color, string sign, int cap)
+    private static void AddRun(List<(string Text, PromptColor Fg)> runs, PromptStyle s, int count, PromptColor color, string sign, int cap)
     {
         if (count <= 0) return;
         string text = sign + count + (count >= cap ? "+" : "");
         bool conflict = sign == "x" || sign == "\u2716";
-        Rgb fg = s.SharedBlock ? color : (conflict ? s.ConflictFg : s.BlockText);
+        PromptColor fg = s.SharedBlock ? color : (conflict ? s.ConflictFg : s.BlockText);
         runs.Add((" " + text, fg));
     }
 
-    private static void AddPlain(StringBuilder sb, PromptStyle s, int count, Rgb color, string sign, int cap)
+    private static void AddPlain(StringBuilder sb, PromptStyle s, int count, PromptColor color, string sign, int cap)
     {
         if (count <= 0) return;
         string text = sign + count + (count >= cap ? "+" : "");

@@ -4,86 +4,118 @@ namespace W10k.Segments;
 
 public readonly record struct Rgb(byte R, byte G, byte B);
 
-/// <summary>Palette and layout a preset renders with (S8).</summary>
+/// <summary>Palette and layout a preset renders with (S8, S18).</summary>
 public sealed record PromptStyle(
-    Rgb DirFg,
-    Rgb CleanFg,
-    Rgb DirtyFg,
-    Rgb ConflictFg,
-    Rgb StagedFg,
-    Rgb UnstagedFg,
-    Rgb UntrackedFg,
-    Rgb OkFg,
-    Rgb FailFg,
-    Rgb DurationFg,
-    Rgb TimeFg,
+    PromptColor DirFg,
+    PromptColor CleanFg,
+    PromptColor DirtyFg,
+    PromptColor ConflictFg,
+    PromptColor StagedFg,
+    PromptColor UnstagedFg,
+    PromptColor UntrackedFg,
+    PromptColor OkFg,
+    PromptColor FailFg,
+    PromptColor DurationFg,
+    PromptColor TimeFg,
     bool Powerline,
     string SeparatorGlyph,
     bool ShowDuration,
-    Rgb? SharedBackground = null,
-    Rgb BlockText = default,
-    Rgb DirBlockText = default)
+    PromptColor? SharedBackground = null,
+    PromptColor BlockText = default,
+    PromptColor DirBlockText = default)
 {
     /// <summary>Color depth this style emits (S14/S17): TrueColor, xterm 256 indices or basic ANSI 8.</summary>
     public ColorMode Mode { get; init; } = ColorMode.TrueColor;
 
-    private static readonly Rgb SubSeparator = new(0x94, 0x94, 0x94);
-    private static readonly Rgb Dark = new(0x13, 0x17, 0x21);
-    private static readonly Rgb Light = new(0xdd, 0xdd, 0xdd);
+    private static readonly PromptColor SubSeparator = PromptColor.Xterm(246);
 
+    /// <summary>
+    /// Palettes mirror p10k's wizard templates (internal/wizard.zsh lean/classic/rainbow/pure
+    /// and their git formatters). Roles are the exact values p10k writes: fixed xterm indices
+    /// (31 dir, 76 clean, 178 modified, 39 untracked, 196 conflict, 101 duration, 66 time) and,
+    /// for Rainbow/Pure, the terminal theme's own ANSI slots (4 blue, 2 green, 3 yellow, 1 red,
+    /// 0 black, 7 white, 5 magenta) so the look adapts to the user's color scheme instead of
+    /// baking one theme in.
+    /// </summary>
     public static PromptStyle ForPreset(PromptPreset preset, PromptSeparator sep, ColorMode mode = ColorMode.TrueColor)
     {
         string glyph = sep == PromptSeparator.Ascii ? ">" : "\uE0B0";
         var style = preset switch
         {
-            // p10k Rainbow: blue directory block, one semantic VCS block (green when clean,
-            // yellow when modified), yellow duration block; dark text on coloured blocks.
+            // p10k Rainbow: theme blue dir block (%4F bg, %254F text), one semantic VCS block
+            // on theme blue/green/yellow (clean 2, modified 3, untracked 2) with black text and
+            // red conflicts, yellow duration block, white theme time block; black text on blocks.
             PromptPreset.Rainbow => new PromptStyle(
-                new(0x59, 0xc2, 0xff), new(0xaa, 0xd9, 0x4c), new(0xe6, 0xb4, 0x50), new(0xff, 0x33, 0x33),
-                new(0xe6, 0xb4, 0x50), new(0xe6, 0xb4, 0x50), new(0xaa, 0xd9, 0x4c),
-                new(0xaa, 0xd9, 0x4c), new(0xff, 0x33, 0x33), new(0xe6, 0xb4, 0x50),
-                new(0xdd, 0xdd, 0xdd), // time block: light bg, dark text (p10k Rainbow 7/0)
+                PromptColor.Theme(4), PromptColor.Theme(2), PromptColor.Theme(3), PromptColor.Theme(1),
+                PromptColor.Theme(0), PromptColor.Theme(0), PromptColor.Theme(0),
+                PromptColor.Xterm(76), PromptColor.Xterm(196), PromptColor.Theme(3),
+                PromptColor.Theme(7),
                 Powerline: true, glyph, ShowDuration: true,
-                BlockText: Dark, DirBlockText: Light),
-            // p10k Classic: one dark-grey ribbon with coloured foreground text.
+                BlockText: PromptColor.Theme(0), DirBlockText: PromptColor.Xterm(254)),
+            // p10k Classic: one dark-gray ribbon (bg 238) with fixed 256-color text:
+            // dir 31, clean 76, modified 178, untracked 39, conflict 196, duration 101, time 66.
             PromptPreset.Classic => new PromptStyle(
-                new(0x00, 0x87, 0xaf), new(0x5f, 0xd7, 0x00), new(0xd7, 0xaf, 0x00), new(0xff, 0x00, 0x00),
-                new(0xd7, 0xaf, 0x00), new(0xd7, 0xaf, 0x00), new(0x00, 0xaf, 0xff),
-                new(0x5f, 0xd7, 0x00), new(0xff, 0x00, 0x00), new(0xa8, 0xa8, 0xa8),
-                new(0x5f, 0x87, 0x87), // p10k TIME_FOREGROUND=66
+                PromptColor.Xterm(31), PromptColor.Xterm(76), PromptColor.Xterm(178), PromptColor.Xterm(196),
+                PromptColor.Xterm(178), PromptColor.Xterm(178), PromptColor.Xterm(39),
+                PromptColor.Xterm(76), PromptColor.Xterm(196), PromptColor.Xterm(101),
+                PromptColor.Xterm(66),
                 Powerline: true, glyph, ShowDuration: true,
-                SharedBackground: new(0x44, 0x44, 0x44), BlockText: Dark, DirBlockText: Light),
+                SharedBackground: PromptColor.Xterm(238), BlockText: PromptColor.Xterm(248),
+                DirBlockText: PromptColor.Xterm(248)),
+            // p10k Pure: theme blue dir, theme magenta prompt char (red on failure), gray 242
+            // for vcs and time, theme yellow duration.
             PromptPreset.Pure => new PromptStyle(
-                new(0x9e, 0x9e, 0x9e), new(0x9e, 0x9e, 0x9e), new(0x9e, 0x9e, 0x9e), new(0x9e, 0x9e, 0x9e),
-                new(0x9e, 0x9e, 0x9e), new(0x9e, 0x9e, 0x9e), new(0x9e, 0x9e, 0x9e),
-                new(0x9e, 0x9e, 0x9e), new(0xd7, 0x5f, 0x5f), new(0x9e, 0x9e, 0x9e),
-                new(0x9e, 0x9e, 0x9e), // same grey as the rest of Pure
+                PromptColor.Theme(4), PromptColor.Xterm(242), PromptColor.Xterm(242), PromptColor.Xterm(242),
+                PromptColor.Xterm(242), PromptColor.Xterm(242), PromptColor.Xterm(242),
+                PromptColor.Theme(5), PromptColor.Theme(1), PromptColor.Theme(3),
+                PromptColor.Xterm(242),
                 Powerline: false, glyph, ShowDuration: false),
+            // p10k Lean: fixed 256 colors: dir 31, clean 76, modified 178, untracked 39,
+            // conflict 196, duration 101, time 66, prompt char 76/196.
             _ => new PromptStyle(
-                new(0x5f, 0xaf, 0xd7), new(0x87, 0xd7, 0x87), new(0xff, 0xd7, 0x87), new(0xff, 0x87, 0x87),
-                new(0x87, 0xd7, 0x87), new(0xff, 0xd7, 0x87), new(0x87, 0xaf, 0xd7),
-                new(0x5f, 0xd7, 0x87), new(0xe0, 0x5f, 0x5f), new(0xff, 0xd7, 0x87),
-                new(0x5f, 0x87, 0x87), // p10k TIME_FOREGROUND=66
+                PromptColor.Xterm(31), PromptColor.Xterm(76), PromptColor.Xterm(178), PromptColor.Xterm(196),
+                PromptColor.Xterm(178), PromptColor.Xterm(178), PromptColor.Xterm(39),
+                PromptColor.Xterm(76), PromptColor.Xterm(196), PromptColor.Xterm(101),
+                PromptColor.Xterm(66),
                 Powerline: false, glyph, ShowDuration: true),
         };
         return style with { Mode = mode };
     }
 
-    /// <summary>Foreground SGR for a color in this style's color depth.</summary>
-    public string Fg(Rgb c) => Mode switch
+    /// <summary>
+    /// Foreground SGR for a color in this style's color depth (S14/S18). Theme colors always
+    /// emit basic ANSI SGR (30-37) because only the terminal knows their RGB; xterm indices
+    /// emit their index in 256 mode and their palette RGB in TrueColor.
+    /// </summary>
+    public string Fg(PromptColor c)
     {
-        ColorMode.Ansi256 => Ansi.Fg256(Xterm256.Nearest(c)),
-        ColorMode.Ansi8 => Ansi.Fg8(Ansi8.Nearest(c)),
-        _ => Ansi.Fg(c.R, c.G, c.B),
-    };
+        if (c.Kind == PromptColorKind.Theme) return Ansi.Fg8(c.Index);
+        if (c.Kind == PromptColorKind.Xterm && Mode == ColorMode.Ansi256) return Ansi.Fg256(c.Index);
+        Rgb rgb = ResolveRgb(c);
+        return Mode switch
+        {
+            ColorMode.Ansi256 => Ansi.Fg256(Xterm256.Nearest(rgb)),
+            ColorMode.Ansi8 => Ansi.Fg8(Ansi8.Nearest(rgb)),
+            _ => Ansi.Fg(rgb.R, rgb.G, rgb.B),
+        };
+    }
 
     /// <summary>Background SGR for a color in this style's color depth.</summary>
-    public string Bg(Rgb c) => Mode switch
+    public string Bg(PromptColor c)
     {
-        ColorMode.Ansi256 => Ansi.Bg256(Xterm256.Nearest(c)),
-        ColorMode.Ansi8 => Ansi.Bg8(Ansi8.Nearest(c)),
-        _ => Ansi.Bg(c.R, c.G, c.B),
-    };
+        if (c.Kind == PromptColorKind.Theme) return Ansi.Bg8(c.Index);
+        if (c.Kind == PromptColorKind.Xterm && Mode == ColorMode.Ansi256) return Ansi.Bg256(c.Index);
+        Rgb rgb = ResolveRgb(c);
+        return Mode switch
+        {
+            ColorMode.Ansi256 => Ansi.Bg256(Xterm256.Nearest(rgb)),
+            ColorMode.Ansi8 => Ansi.Bg8(Ansi8.Nearest(rgb)),
+            _ => Ansi.Bg(rgb.R, rgb.G, rgb.B),
+        };
+    }
+
+    private static Rgb ResolveRgb(PromptColor c) =>
+        c.Kind == PromptColorKind.Xterm ? Xterm256.Value(c.Index) : new Rgb(c.R, c.G, c.B);
 
     /// <summary>True when powerline blocks share one ribbon background (Classic).</summary>
     public bool SharedBlock => SharedBackground.HasValue;
@@ -91,17 +123,17 @@ public sealed record PromptStyle(
     private string SubGlyph => SeparatorGlyph == ">" ? ">" : "\uE0B1";
 
     /// <summary>Renders one block: plain run, shared-ribbon block, or role-coloured block.</summary>
-    public string Block(string text, Rgb role, Rgb? foreground = null)
+    public string Block(string text, PromptColor role, PromptColor? foreground = null)
     {
         if (!Powerline) return Fg(role) + text + Ansi.Reset;
-        if (SharedBackground is Rgb shared)
+        if (SharedBackground is PromptColor shared)
         {
             return Bg(shared)
                  + Fg(role) + " " + text + " "
                  + Fg(SubSeparator) + SubGlyph + Ansi.Reset;
         }
-        Rgb bg = role;
-        Rgb fg = foreground ?? BlockText;
+        PromptColor bg = role;
+        PromptColor fg = foreground ?? BlockText;
         var sb = new StringBuilder(text.Length + 40);
         sb.Append(Bg(bg)).Append(Fg(fg))
           .Append(' ').Append(text).Append(' ').Append(Ansi.Reset)
@@ -110,7 +142,7 @@ public sealed record PromptStyle(
     }
 
     /// <summary>One powerline block whose text carries several foreground runs (Git status).</summary>
-    public string BlockRuns(IReadOnlyList<(string Text, Rgb Fg)> runs, Rgb backgroundRole)
+    public string BlockRuns(IReadOnlyList<(string Text, PromptColor Fg)> runs, PromptColor backgroundRole)
     {
         if (runs.Count == 0) return "";
         if (!Powerline)
@@ -120,7 +152,7 @@ public sealed record PromptStyle(
                 plain.Append(Fg(run.Fg)).Append(run.Text).Append(Ansi.Reset);
             return plain.ToString();
         }
-        if (SharedBackground is Rgb shared)
+        if (SharedBackground is PromptColor shared)
         {
             var sharedSb = new StringBuilder(128);
             sharedSb.Append(Bg(shared)).Append(' ');
@@ -130,7 +162,7 @@ public sealed record PromptStyle(
                     .Append(SubGlyph).Append(Ansi.Reset);
             return sharedSb.ToString();
         }
-        Rgb bg = backgroundRole;
+        PromptColor bg = backgroundRole;
         var sb = new StringBuilder(128);
         sb.Append(Bg(bg)).Append(' ');
         foreach (var run in runs)
@@ -200,7 +232,7 @@ public sealed record PromptStyle(
     /// <summary>Closes a shared-background left ribbon with a real powerline end arrow.</summary>
     public string FinishLeftShared(string prompt)
     {
-        if (SharedBackground is not Rgb shared) return prompt;
+        if (SharedBackground is not PromptColor shared) return prompt;
         string tail = Fg(SubSeparator) + SubGlyph + Ansi.Reset;
         int at = prompt.LastIndexOf(tail, StringComparison.Ordinal);
         if (at < 0) return prompt;
@@ -209,7 +241,7 @@ public sealed record PromptStyle(
     }
 
     /// <summary>A right-aligned block: left-pointing cap instead of a trailing separator.</summary>
-    public string RightBlock(string text, Rgb role) => RightBlockRuns([(text, role)]);
+    public string RightBlock(string text, PromptColor role) => RightBlockRuns([(text, role)]);
 
     /// <summary>
     /// Right prompt content: one or more runs after a left-pointing cap (p10k draws the
@@ -217,7 +249,7 @@ public sealed record PromptStyle(
     /// every run on its shared ribbon with a thin left-pointing separator; Rainbow gives each
     /// run its own block, with the next block's background shaping the seam arrow.
     /// </summary>
-    public string RightBlockRuns(IReadOnlyList<(string Text, Rgb Role)> runs)
+    public string RightBlockRuns(IReadOnlyList<(string Text, PromptColor Role)> runs)
     {
         if (runs.Count == 0) return "";
         if (!Powerline)
@@ -228,7 +260,7 @@ public sealed record PromptStyle(
             return plain.ToString();
         }
         string cap = SeparatorGlyph == ">" ? "<" : "\uE0B2";
-        if (SharedBackground is Rgb shared)
+        if (SharedBackground is PromptColor shared)
         {
             var sb = new StringBuilder(128);
             sb.Append(Fg(shared)).Append(cap).Append(Ansi.Reset).Append(Bg(shared));
@@ -244,7 +276,7 @@ public sealed record PromptStyle(
         var blocks = new StringBuilder(160);
         for (int i = 0; i < runs.Count; i++)
         {
-            Rgb bg = runs[i].Role;
+            PromptColor bg = runs[i].Role;
             if (i == 0)
                 blocks.Append(Fg(bg)).Append(cap).Append(Ansi.Reset);
             else

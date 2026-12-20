@@ -339,7 +339,7 @@ public sealed class Engine : IDisposable
     /// <summary>Right prompt content: duration then current time, styled as one right block.</summary>
     private static string? RenderRightPrompt(PromptContext ctx)
     {
-        var runs = new List<(string Text, Rgb Role)>();
+        var runs = new List<(string Text, PromptColor Role)>();
         if (DurationSegment.DurationText(ctx) is string duration)
             runs.Add((duration, ctx.Style.DurationFg));
         if (TimeSegment.Text(ctx) is string time)
