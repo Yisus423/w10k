@@ -111,3 +111,14 @@ Done: 256-color output mode (0.3.5), current time segment + wizard step (0.3.6),
 
 - Session 1: "Read odd/HANDOFF.md Session 1. Measure and fix pwsh startup for W10k: replace the slow Add-Type DLL loading if safe, verify tests, and report measured before/after. Keep scope to startup performance."
 - Session 2: "Read odd/HANDOFF.md Session 2. Design the environment-variable-driven, extensible config for w10k; inspect the local tide/p10k clones; propose the design and get my approval before coding."
+
+## Engram memory persistence blocked in long-lived sessions (diagnosed 2026-12-19, PENDING for next session)
+
+Symptom: every attributed Engram write (`mem_save`, `mem_save_prompt`, `mem_session_summary`, `mem_capture_passive`) fails with `gentle-engram could not resolve an authoritative OpenCode runtime session for mem_save [foreign-project]`. Read-only diagnostics work (`mem_current_project` resolves `w10k`, `mem_doctor` ok 10/10). Because of this, the Engram mirror of `odd/tasks/w10k.md` under `odd/w10k/tasks` is still pending; the local file is the source of truth.
+
+Diagnosis: in `~/.config/opencode/plugins/engram.ts`, `sessionOwnershipFailure()` (line ~544) returns `foreign-project` when the session's `projectID` differs from `ctx.location.project.id`. In `~/.local/share/opencode/opencode.db` (`session_v2`), this session (`ses_da252145effd8RpQwREkk0hFGX`) has `project_id = 4df16e34153568a76e31a6d7a19f12563d275684`, while the active project row for `C:/Users/jesus/proyectos/w10k` is `41ddcf648055b7ee1a73a635a476e56e3db3d349`. The `project` table holds THREE duplicate rows for the same worktree: `32933688593a873b734e2e15a319ee2a6f4862bf` (vcs null, created Dec 9), `4df16e34...` (vcs git, Dec 10), `41ddcf64...` (vcs git, Dec 11, currently active). A session created/pinned under an older project row stops matching after OpenCode creates/repoints a new project row (e.g. after upgrades/restarts), so the plugin refuses the write.
+
+Next session:
+- Start a FRESH OpenCode session from `C:\Users\jesus\proyectos\w10k` (do not reuse this old session) and retry `mem_save` / `mem_session_summary`; a fresh session should carry the active project id (`41ddcf64...`) and the mirror can be written.
+- If a fresh session still reports `foreign-project`, compare its `session_v2.project_id` with the active `project.id` and the plugin's `ctx.location.project.id`; duplicated `project` rows for the same worktree are the likely culprit. Do not delete or rewrite `opencode.db` rows without a backup and explicit user authorization.
+- After persistence works, mirror `odd/tasks/w10k.md` (full doc) to Engram topic `odd/w10k/tasks` (project `w10k`, `capture_prompt: false`).
