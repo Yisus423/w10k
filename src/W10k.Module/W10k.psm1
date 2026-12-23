@@ -346,22 +346,17 @@ function script:Invoke-W10kConfigure {
                 $cfg.TransientPrompt = ($ans -eq 'y')
                 $script:engine.ApplyConfig($cfg)
 
-                # 6. Right prompt. Pure hides the duration by design, so the toggle would be a no-op.
-                if ($cfg.Preset -eq [W10k.PromptPreset]::Pure) {
-                    $cfg.RightPrompt = $false
-                }
-                else {
-                    Write-W10kTitle 'Show The Command Duration At The Right Edge?'
-                    $c = $cfg.Clone(); $c.RightPrompt = $true
-                    Write-W10kOption 'y' 'Yes, right prompt.' $c
-                    $c = $cfg.Clone(); $c.RightPrompt = $false
-                    Write-W10kOption 'n' 'No, keep the prompt inline.' $c
-                    $ans = Read-W10kMenu 'yn'
-                    if ($ans -eq 'q') { throw 'quit' }
-                    if ($ans -eq 'r') { throw 'restart' }
-                    $cfg.RightPrompt = ($ans -eq 'y')
-                    $script:engine.ApplyConfig($cfg)
-                }
+                # 6. Right prompt. p10k asks this for Pure too: its duration goes left or right.
+                Write-W10kTitle 'Show The Command Duration At The Right Edge?'
+                $c = $cfg.Clone(); $c.RightPrompt = $true
+                Write-W10kOption 'y' 'Yes, right prompt.' $c
+                $c = $cfg.Clone(); $c.RightPrompt = $false
+                Write-W10kOption 'n' 'No, keep the prompt inline.' $c
+                $ans = Read-W10kMenu 'yn'
+                if ($ans -eq 'q') { throw 'quit' }
+                if ($ans -eq 'r') { throw 'restart' }
+                $cfg.RightPrompt = ($ans -eq 'y')
+                $script:engine.ApplyConfig($cfg)
 
                 # 7. Current time. p10k asks this too: No / 12-hour / 24-hour.
                 Write-W10kTitle 'Show Current Time?'

@@ -32,10 +32,10 @@ public sealed record PromptStyle(
     /// <summary>
     /// Palettes mirror p10k's wizard templates (internal/wizard.zsh lean/classic/rainbow/pure
     /// and their git formatters). Roles are the exact values p10k writes: fixed xterm indices
-    /// (31 dir, 76 clean, 178 modified, 39 untracked, 196 conflict, 101 duration, 66 time) and,
-    /// for Rainbow/Pure, the terminal theme's own ANSI slots (4 blue, 2 green, 3 yellow, 1 red,
-    /// 0 black, 7 white, 5 magenta) so the look adapts to the user's color scheme instead of
-    /// baking one theme in.
+    /// (Lean 31 dir, 76 clean, 178 modified, 39 untracked, 196 conflict, 101 duration, 66 time;
+    /// Classic same roles on ribbon 238 with 248 text and duration) and, for Rainbow/Pure, the
+    /// terminal theme's own ANSI slots (4 blue, 2 green, 3 yellow, 1 red, 0 black, 7 white,
+    /// 5 magenta) so the look adapts to the user's color scheme instead of baking one theme in.
     /// </summary>
     public static PromptStyle ForPreset(PromptPreset preset, PromptSeparator sep, ColorMode mode = ColorMode.TrueColor)
     {
@@ -53,23 +53,23 @@ public sealed record PromptStyle(
                 Powerline: true, glyph, ShowDuration: true,
                 BlockText: PromptColor.Theme(0), DirBlockText: PromptColor.Xterm(254)),
             // p10k Classic: one dark-gray ribbon (bg 238) with fixed 256-color text:
-            // dir 31, clean 76, modified 178, untracked 39, conflict 196, duration 101, time 66.
+            // dir 31, clean 76, modified 178, untracked 39, conflict 196, duration 248, time 66.
             PromptPreset.Classic => new PromptStyle(
                 PromptColor.Xterm(31), PromptColor.Xterm(76), PromptColor.Xterm(178), PromptColor.Xterm(196),
                 PromptColor.Xterm(178), PromptColor.Xterm(178), PromptColor.Xterm(39),
-                PromptColor.Xterm(76), PromptColor.Xterm(196), PromptColor.Xterm(101),
+                PromptColor.Xterm(76), PromptColor.Xterm(196), PromptColor.Xterm(248),
                 PromptColor.Xterm(66),
                 Powerline: true, glyph, ShowDuration: true,
                 SharedBackground: PromptColor.Xterm(238), BlockText: PromptColor.Xterm(248),
                 DirBlockText: PromptColor.Xterm(248)),
             // p10k Pure: theme blue dir, theme magenta prompt char (red on failure), gray 242
-            // for vcs and time, theme yellow duration.
+            // for vcs and time, theme yellow duration (shown above the threshold).
             PromptPreset.Pure => new PromptStyle(
                 PromptColor.Theme(4), PromptColor.Xterm(242), PromptColor.Xterm(242), PromptColor.Xterm(242),
                 PromptColor.Xterm(242), PromptColor.Xterm(242), PromptColor.Xterm(242),
                 PromptColor.Theme(5), PromptColor.Theme(1), PromptColor.Theme(3),
                 PromptColor.Xterm(242),
-                Powerline: false, glyph, ShowDuration: false),
+                Powerline: false, glyph, ShowDuration: true),
             // p10k Lean: fixed 256 colors: dir 31, clean 76, modified 178, untracked 39,
             // conflict 196, duration 101, time 66, prompt char 76/196.
             _ => new PromptStyle(

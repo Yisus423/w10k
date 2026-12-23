@@ -1,6 +1,6 @@
 # w10k handoff — next sessions (2026-12-16)
 
-State: branch `feat/w10k-v1`, HEAD: tip of `feat/w10k-v1`, module version 0.3.9 (0.3.9 installed side-by-side; older shells keep running until restart). Unpushed commits exist; push/PR/merge stay user decisions. Current behavior specs live in `odd/tasks/w10k.md` (S1–S18, T1–T33, L1–L40). Worktree is clean after the palette parity commit.
+State: branch `feat/w10k-v1`, HEAD: tip of `feat/w10k-v1`, module version 0.3.10 (0.3.10 installed side-by-side; older shells keep running until restart). Unpushed commits exist; push/PR/merge stay user decisions. Current behavior specs live in `odd/tasks/w10k.md` (S1–S18, T1–T34, L1–L41). Worktree is clean after the palette parity commit.
 
 ## Session 1 — Shell startup performance (done 2026-12-16, commit `296c580`)
 
@@ -12,17 +12,18 @@ Installed 0.3.0: psm1/psd1 updated; `W10k.Core.dll` copy was refused because a r
 
 Remaining warm W10k import cost: Engine.Start ~70 ms, W10kConfig.Load ~42 ms, glyph check ~17 ms, manifest+parse ~100 ms. Most of the profile startup is still `Terminal-Icons` (~1.8 s) and `zoxide` (~0.85 s); ask before touching.
 
-## Palette parity with p10k/tide (done 2026-12-19, 0.3.9)
+## Palette parity with p10k/tide (done 2026-12-19, 0.3.9; follow-up 0.3.10)
 
 Verification of user's question found w10k's presets did NOT match p10k or tide: Lean used a custom pastel palette, Classic only partially matched, Rainbow hardcoded Ayu RGBs, Pure used grey 247 and wrong prompt colors. Implemented `PromptColor` (`Rgb` / `Xterm(16-255)` / `Theme(0-7)`) and retargeted every preset to p10k's exact wizard/config roles:
 
 - **Lean**: dir 31, clean 76, modified/staged/unstaged 178, conflict 196, untracked 39, prompt ok 76/error 196, duration 101, time 66 (all Xterm). p10k's separate STATUS segment (70/160) is not a w10k segment; its prompt char is 76/196.
-- **Classic**: same roles on shared ribbon bg 238 with block text 248; duration 101, time 66 (all Xterm).
+- **Classic**: same roles on shared ribbon bg 238 with block text 248; duration 248, time 66 (all Xterm).
 - **Rainbow**: dir bg Theme 4 + Xterm 254 text; VCS clean bg Theme 2, modified bg Theme 3, conflict count Theme 1, block text Theme 0; duration bg Theme 3 with Theme 0 text; time bg Theme 7 with Theme 0 text; prompt 76/196 Xterm.
-- **Pure**: dir Theme 4, VCS/time Xterm 242, prompt Theme 5/1, duration Theme 3; duration disabled/time hidden as before.
+- **Pure**: dir Theme 4, VCS/time Xterm 242, prompt Theme 5/1, duration Theme 3; duration shown above the threshold (inline, or right edge when RightPrompt is on), time hidden by default.
 - Rendering: `Theme` roles always emit basic SGR (`\e[3Xm`/`\e[4Xm`) in every mode, so Rainbow/Pure follow the terminal scheme (Ayu Gold) instead of baking RGB. `Xterm` roles emit 24-bit RGB in TrueColor, the index in Ansi256, and nearest basic via `Ansi8.Nearest` in Ansi8.
 - Tide's named palette (0087AF/31, 5FD700/76, D7AF00/178, 00AFFF/39, 5FAF00/70) matches Lean/Classic roles.
 - Evidence: 109/109 C# tests; `tests/colors-sim.ps1` 12/12 PASS (also clears NO_COLOR/TERM=dumb so redirected hosts keep SGR; theme slots basic in TrueColor/256, Rainbow 256 has no truecolor, Lean 256 indices only, Lean 8 basic only); time/duration/stale sims PASS; ConPTY wizard run saved `Ansi8` and previewed step 3; built `out/W10k-o3`; installed 0.3.9 side-by-side and probed installed module (version, doctor `colors TrueColor (auto)`, prompts in truecolor/256/8). See `odd/tasks/w10k.md` T33/L40. Review assess (`--base-ref ffd9776 --committed-only`): `medium` (`executable_change`), `review_due: false`, `under_budget`.
+- **Follow-up (0.3.10):** user asked how the other presets stood. Checked the real configs vs the wizard previews: `p10k-classic.zsh:557` uses duration 248 (the wizard classic preview shows 101), and `p10k-pure.zsh:49/114` shows `command_execution_time` in yellow Theme 3 (w10k had Pure duration off). Classic now uses Xterm 248; Pure shows its Theme 3 duration above the threshold and the wizard asks Pure's right-prompt placement (left/right like p10k's `ask_use_rprompt`). See `odd/tasks/w10k.md` T34/L41.
 
 ## Preset parity (done 2026-12-16, commit `ceaa2ba`)
 

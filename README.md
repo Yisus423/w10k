@@ -79,8 +79,9 @@ Two different causes, both checked by `w10k doctor`:
 The presets use p10k's exact palette roles, in two color spaces:
 
 - **Fixed xterm indices** (31 directory, 76 clean/prompt ok, 178 modified/staged,
-  39 untracked, 196 conflict/prompt error, 101 duration, 66 time, 238 Classic
-  ribbon, 242 Pure grey, 254 Rainbow path text). p10k emits them as 24-bit RGB
+  39 untracked, 196 conflict/prompt error, 101 Lean duration, 66 time, 238
+  Classic ribbon, 248 Classic text and duration, 242 Pure grey, 254 Rainbow
+  path text). p10k emits them as 24-bit RGB
   when the terminal supports it, as the xterm index (`\e[38;5;n`) in 256-color
   mode, and as the nearest basic ANSI color in 8-color mode.
 - **Terminal theme slots 0-7** (Rainbow's blue directory, green clean, yellow

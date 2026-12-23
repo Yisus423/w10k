@@ -233,7 +233,7 @@ public class SegmentsTests
         string ribbon = classic.RightBlockRuns([("3s", classic.DurationFg), ("16:23:42", classic.TimeFg)]);
         Assert.Single(Regex.Matches(ribbon, "\x1b\\[48;").Cast<Match>());
         Assert.Contains("\uE0B3", ribbon);
-        Assert.Contains("\x1b[38;2;135;135;95m 3s", ribbon); // 101
+        Assert.Contains("\x1b[38;2;168;168;168m 3s", ribbon); // 248
         Assert.Contains("\x1b[38;2;95;135;135m 16:23:42", ribbon); // 66
 
         // Rainbow: duration block then time block; the seam arrow is drawn on the previous bg.
@@ -249,6 +249,27 @@ public class SegmentsTests
         // Lean: plain coloured runs separated by a space.
         var lean = PromptStyle.ForPreset(PromptPreset.Lean, PromptSeparator.Nerd);
         Assert.Equal(" 3s 16:23:42", Plain(lean.RightBlockRuns([("3s", lean.DurationFg), ("16:23:42", lean.TimeFg)])));
+
+        // Pure: plain runs too; duration is theme yellow (p10k pure shows it above the threshold).
+        var pure = PromptStyle.ForPreset(PromptPreset.Pure, PromptSeparator.Nerd);
+        string pureText = pure.RightBlockRuns([("3s", pure.DurationFg), ("16:23:42", pure.TimeFg)]);
+        Assert.Equal(" 3s 16:23:42", Plain(pureText));
+        Assert.Contains("\x1b[33m 3s", pureText);
+    }
+
+    [Fact]
+    public void Duration_PureShowsThemeYellowDuration()
+    {
+        var ctx = new PromptContext
+        {
+            Cwd = "x",
+            DurationMs = 3200,
+            DurationThresholdMs = 2000,
+            Style = PromptStyle.ForPreset(PromptPreset.Pure, PromptSeparator.Nerd),
+        };
+        string d = new DurationSegment().Render(ctx)!;
+        Assert.Contains("3s", Plain(d));
+        Assert.Contains("\x1b[33m", d); // theme slot 3 (yellow) is basic SGR in every mode
     }
 
     [Fact]

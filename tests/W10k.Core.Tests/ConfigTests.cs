@@ -372,7 +372,7 @@ public class ConfigTests
         Assert.Equal(PromptColor.Xterm(178), c.DirtyFg);
         Assert.Equal(PromptColor.Xterm(196), c.ConflictFg);
         Assert.Equal(PromptColor.Xterm(39), c.UntrackedFg);
-        Assert.Equal(PromptColor.Xterm(101), c.DurationFg);      // p10k classic template %101F
+        Assert.Equal(PromptColor.Xterm(248), c.DurationFg);      // p10k-classic.zsh COMMAND_EXECUTION_TIME_FOREGROUND=248
         Assert.Equal(PromptColor.Xterm(66), c.TimeFg);
         Assert.Equal(PromptColor.Xterm(238), c.SharedBackground!.Value); // 238
     }
@@ -412,6 +412,7 @@ public class ConfigTests
         Assert.Equal(PromptColor.Theme(1), pure.FailFg);          // red prompt char
         Assert.Equal(PromptColor.Theme(3), pure.DurationFg);
         Assert.Equal(PromptColor.Xterm(242), pure.TimeFg);
+        Assert.True(pure.ShowDuration);                            // p10k pure shows command_execution_time
     }
 
     [Fact]
