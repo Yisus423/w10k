@@ -22,14 +22,242 @@ elseif ($core.Location -ne [System.IO.Path]::GetFullPath($dll)) {
 }
 
 $script:engine = [W10k.Engine]::Start($PSScriptRoot)
-$script:config = [W10k.W10kConfig]::Load()
-$script:engine.ApplyConfig($script:config)
 $script:w10kTransientInstalled = $false
 $script:glyphFallback = $false
+$script:registrationWarnings = @()
+
+# S19: configuration is environment-only (no config file). Process $env:W10K_* wins; values
+# persisted at User scope (written by configure or setx) are the fallback, so a new shell and
+# w10k reload both see them.
+function script:Read-W10kEnvironmentConfig {
+    $persisted = [Func[string,string]] { param($key) [Environment]::GetEnvironmentVariable($key, 'User') }
+    return [W10k.W10kConfig]::FromEnvironment($persisted)
+}
+
+# S22: wraps a w10k_item_<name> script block into a C# delegate; the script block is captured
+# once at registration (import/reload), never rediscovered per prompt.
+function script:New-W10kItemRenderer {
+    param([scriptblock] $Body)
+    $captured = $Body
+    $wrapper = {
+        param($Context)
+        $out = & $captured $Context
+        if ($null -eq $out) { return $null }
+        if ($out -is [string]) { return [W10k.CustomItemResult]::new($out, $null, $null) }
+        $text = $null; $fg = $null; $bg = $null
+        if ($out -is [System.Collections.IDictionary]) {
+            if ($out.Contains('Text')) { $text = [string]$out['Text'] }
+            if ($out.Contains('Foreground')) { $fg = [string]$out['Foreground'] }
+            if ($out.Contains('Background')) { $bg = [string]$out['Background'] }
+        }
+        else {
+            $props = $out.PSObject.Properties
+            if ($props['Text']) { $text = [string]$props['Text'].Value }
+            if ($props['Foreground']) { $fg = [string]$props['Foreground'].Value }
+            if ($props['Background']) { $bg = [string]$props['Background'].Value }
+        }
+        return [W10k.CustomItemResult]::new($text, $fg, $bg)
+    }.GetNewClosure()
+    return [Func[W10k.CustomItemContext, W10k.CustomItemResult]]$wrapper
+}
+
+# Reads one property from the descriptor hashtable/object returned by w10k_command_<name>.
+function script:Get-W10kDescriptorValue {
+    param($Raw, [string] $Name, $Default = $null)
+    if ($null -eq $Raw) { return $Default }
+    if ($Raw -is [System.Collections.IDictionary]) {
+        if ($Raw.Contains($Name)) { return $Raw[$Name] }
+        return $Default
+    }
+    $prop = $Raw.PSObject.Properties[$Name]
+    if ($prop) { return $prop.Value }
+    return $Default
+}
+
+# S22/S23: resolves global w10k_item_<name> / w10k_command_<name> functions once, at import
+# and on w10k reload. Sync items become delegates; command functions are evaluated to a
+# descriptor. Problems are collected for w10k doctor/status instead of breaking the prompt.
+function script:Register-W10kCustomItems {
+    $script:engine.ClearCustomItems()
+    $script:engine.ClearCommandItems()
+    $warnings = [System.Collections.Generic.List[string]]::new()
+    $builtins = @('dir', 'git', 'duration', 'time', 'status', 'newline')
+
+    $sync = @{}
+    $commands = @{}
+    foreach ($fn in @(Get-ChildItem function: -ErrorAction SilentlyContinue)) {
+        $name = [string]$fn.Name
+        if ($name -like 'w10k_item_*') {
+            $item = $name.Substring('w10k_item_'.Length).ToLowerInvariant()
+            if ($item) { $sync[$item] = $fn }
+        }
+        elseif ($name -like 'w10k_command_*') {
+            $item = $name.Substring('w10k_command_'.Length).ToLowerInvariant()
+            if ($item) { $commands[$item] = $fn }
+        }
+    }
+
+    foreach ($item in ($sync.Keys | Sort-Object)) {
+        if ($builtins -contains $item) {
+            $warnings.Add("w10k_item_$item is ignored: '$item' is a built-in item")
+            continue
+        }
+        try {
+            $renderer = New-W10kItemRenderer $sync[$item].ScriptBlock
+            $script:engine.RegisterCustomItem($item, $renderer)
+        }
+        catch {
+            $warnings.Add("w10k_item_" + $item + " could not be registered: " + $_.Exception.Message)
+        }
+    }
+
+    foreach ($item in ($commands.Keys | Sort-Object)) {
+        if ($builtins -contains $item) {
+            $warnings.Add("w10k_command_$item is ignored: '$item' is a built-in item")
+            continue
+        }
+        if ($sync.ContainsKey($item)) {
+            $warnings.Add("'$item' has both w10k_item_$item and w10k_command_$item; the sync item wins")
+            continue
+        }
+        try {
+            $raw = & $commands[$item].ScriptBlock
+        }
+        catch {
+            $warnings.Add("w10k_command_" + $item + " failed to evaluate: " + $_.Exception.Message)
+            continue
+        }
+        $command = [string](Get-W10kDescriptorValue $raw 'Command' '')
+        if (-not $command) {
+            $warnings.Add("w10k_command_" + $item + " has no Command; ignored")
+            continue
+        }
+        $arguments = Get-W10kDescriptorValue $raw 'Arguments' ''
+        if ($arguments -is [array]) { $arguments = ($arguments -join ' ') }
+        $descriptor = [W10k.CommandItemDescriptor]::new()
+        $descriptor.Command = $command
+        $descriptor.Arguments = [string]$arguments
+        $pattern = Get-W10kDescriptorValue $raw 'Pattern' $null
+        if ($null -ne $pattern) { $descriptor.Pattern = [string]$pattern }
+        $format = Get-W10kDescriptorValue $raw 'Format' '{value}'
+        if ($null -ne $format -and [string]$format) { $descriptor.Format = [string]$format }
+        $descriptor.Prefix = [string](Get-W10kDescriptorValue $raw 'Prefix' '')
+        $descriptor.Suffix = [string](Get-W10kDescriptorValue $raw 'Suffix' '')
+        $cacheMs = Get-W10kDescriptorValue $raw 'CacheMs' 30000
+        if ($null -ne $cacheMs -and [int]$cacheMs -ge 0) { $descriptor.CacheMs = [int]$cacheMs }
+        $timeoutMs = Get-W10kDescriptorValue $raw 'TimeoutMs' 10000
+        if ($null -ne $timeoutMs -and [int]$timeoutMs -gt 0) { $descriptor.TimeoutMs = [int]$timeoutMs }
+        $fg = Get-W10kDescriptorValue $raw 'Foreground' $null
+        if ($null -ne $fg) { $descriptor.Foreground = [string]$fg }
+        $bg = Get-W10kDescriptorValue $raw 'Background' $null
+        if ($null -ne $bg) { $descriptor.Background = [string]$bg }
+        $script:engine.RegisterCommandItem($item, $descriptor)
+    }
+    $script:registrationWarnings = $warnings.ToArray()
+}
+
+$script:w10kSettingKeys = @(
+    'W10K_PRESET', 'W10K_SEPARATOR', 'W10K_HEIGHT', 'W10K_TRANSIENT', 'W10K_RIGHT_PROMPT',
+    'W10K_TIME', 'W10K_COLOR_MODE', 'W10K_DURATION_THRESHOLD', 'W10K_WAIT_BUDGET',
+    'W10K_LEFT_ITEMS', 'W10K_RIGHT_ITEMS',
+    'W10K_COLOR_DIR', 'W10K_COLOR_CLEAN', 'W10K_COLOR_DIRTY', 'W10K_COLOR_CONFLICT',
+    'W10K_COLOR_STAGED', 'W10K_COLOR_UNSTAGED', 'W10K_COLOR_UNTRACKED', 'W10K_COLOR_OK',
+    'W10K_COLOR_FAIL', 'W10K_COLOR_DURATION', 'W10K_COLOR_TIME', 'W10K_COLOR_RIBBON',
+    'W10K_COLOR_BLOCK_TEXT', 'W10K_COLOR_DIR_TEXT', 'W10K_COLOR_SEPARATOR'
+)
+
+# S19: where the active settings came from: process env first, then User-scope env.
+function script:Get-W10kSourceEntries {
+    $entries = foreach ($key in $script:w10kSettingKeys) {
+        $proc = [Environment]::GetEnvironmentVariable($key, 'Process')
+        if (-not [string]::IsNullOrWhiteSpace($proc)) {
+            [pscustomobject]@{ Key = $key; Value = $proc; Scope = 'process' }
+            continue
+        }
+        $user = [Environment]::GetEnvironmentVariable($key, 'User')
+        if (-not [string]::IsNullOrWhiteSpace($user)) {
+            [pscustomobject]@{ Key = $key; Value = $user; Scope = 'user' }
+        }
+    }
+    return @($entries)
+}
+
+function script:Format-W10kSourceList {
+    $entries = @(Get-W10kSourceEntries)
+    if ($entries.Count -eq 0) { return 'defaults only' }
+    return (($entries | ForEach-Object { '{0}={1} ({2})' -f $_.Key, $_.Value, $_.Scope }) -join ', ')
+}
+
+function script:Format-W10kColorModeSource {
+    $proc = [Environment]::GetEnvironmentVariable('W10K_COLOR_MODE', 'Process')
+    if (-not [string]::IsNullOrWhiteSpace($proc)) { return 'W10K_COLOR_MODE=' + $proc + ' (process)' }
+    $user = [Environment]::GetEnvironmentVariable('W10K_COLOR_MODE', 'User')
+    if (-not [string]::IsNullOrWhiteSpace($user)) { return 'W10K_COLOR_MODE=' + $user + ' (user)' }
+    return 'auto'
+}
+
+# S19: only the keys the wizard owns; personal color overrides and item lists stay untouched.
+function script:Get-W10kEnvAssignments {
+    param([W10k.W10kConfig] $Config)
+    $preset = if ($Config.Preset -eq [W10k.PromptPreset]::Classic) { 'classic' }
+        elseif ($Config.Preset -eq [W10k.PromptPreset]::Rainbow) { 'rainbow' }
+        elseif ($Config.Preset -eq [W10k.PromptPreset]::Pure) { 'pure' }
+        else { 'lean' }
+    $colorMode = if ($Config.ColorMode -eq [W10k.ColorPreference]::TrueColor) { 'truecolor' }
+        elseif ($Config.ColorMode -eq [W10k.ColorPreference]::Ansi256) { '256' }
+        elseif ($Config.ColorMode -eq [W10k.ColorPreference]::Ansi8) { '8' }
+        else { 'auto' }
+    $time = if ($Config.TimeFormat -eq [W10k.TimeFormat]::Hour12) { '12' }
+        elseif ($Config.TimeFormat -eq [W10k.TimeFormat]::Hour24) { '24' }
+        else { 'none' }
+    return [ordered]@{
+        W10K_PRESET       = $preset
+        W10K_SEPARATOR    = if ($Config.Separator -eq [W10k.PromptSeparator]::Ascii) { 'ascii' } else { 'nerd' }
+        W10K_COLOR_MODE   = $colorMode
+        W10K_HEIGHT       = if ($Config.TwoLine) { 'two' } else { 'one' }
+        W10K_TRANSIENT    = if ($Config.TransientPrompt) { 'true' } else { 'false' }
+        W10K_RIGHT_PROMPT = if ($Config.RightPrompt) { 'true' } else { 'false' }
+        W10K_TIME         = $time
+    }
+}
+
+# S19/S22/S23: invalid values, unknown/slow/error items and failing command items in one list.
+function script:Get-W10kWarnings {
+    $list = [System.Collections.Generic.List[string]]::new()
+    foreach ($w in @($script:config.Warnings)) { $list.Add([string]$w) }
+    foreach ($w in @($script:engine.GetLayoutWarnings())) { $list.Add([string]$w) }
+    foreach ($w in @($script:registrationWarnings)) { $list.Add([string]$w) }
+    foreach ($d in @($script:engine.GetCustomItemDiagnostics())) {
+        if ($d.LastError) { $list.Add("custom item '" + $d.Name + "' failed: " + $d.LastError) }
+        elseif ($d.Slow) { $list.Add("custom item '" + $d.Name + "' took " + $d.LastMs + ' ms; keep items fast or move the work to w10k_command_' + $d.Name) }
+    }
+    foreach ($d in @($script:engine.GetCommandItemDiagnostics())) {
+        if ($d.LastError) { $list.Add("command item '" + $d.Name + "' failed: " + $d.LastError) }
+    }
+    return $list.ToArray()
+}
+
+function script:Format-W10kItemsSummary {
+    $parts = [System.Collections.Generic.List[string]]::new()
+    foreach ($d in @($script:engine.GetCustomItemDiagnostics())) {
+        $state = if ($d.LastError) { ' error: ' + $d.LastError }
+            elseif ($d.Slow) { ' slow: ' + $d.LastMs + ' ms (use w10k_command_' + $d.Name + ')' }
+            elseif ($d.LastMs -gt 0) { ' ' + $d.LastMs + ' ms' }
+            else { ' registered' }
+        $parts.Add("custom '" + $d.Name + "'" + $state)
+    }
+    foreach ($d in @($script:engine.GetCommandItemDiagnostics())) {
+        $state = if ($d.LastError) { ' (error)' } else { '' }
+        $parts.Add(("command '{0}': cached {1} dir(s), pending {2}{3}" -f $d.Name, $d.CachedDirectories, $d.Pending, $state))
+    }
+    if ($parts.Count -eq 0) { return 'none' }
+    return ($parts -join '; ')
+}
 
 # S13: an output encoding that cannot carry a glyph replaces it with '?'. Detect it once, try
 # UTF-8 (the usual cause), and fall back to ASCII rather than printing a broken prompt.
 function script:Initialize-W10kGlyphs {
+    $script:glyphFallback = $false
     $enc = $null
     try { $enc = [Console]::OutputEncoding } catch { return }
     if (-not $enc) { return }
@@ -43,7 +271,11 @@ function script:Initialize-W10kGlyphs {
     $script:engine.ApplyConfig($script:config)
     $script:glyphFallback = $true
 }
+
+$script:config = Read-W10kEnvironmentConfig
+$script:engine.ApplyConfig($script:config)
 Initialize-W10kGlyphs
+Register-W10kCustomItems
 # Strict mode forbids reading an unset variable; the prompt reads this on every render.
 $global:__w10kTransient = $false
 
@@ -73,6 +305,23 @@ function script:Enable-W10kTransient([bool] $Enabled) {
         Set-PSReadLineKeyHandler -Key Enter -Function AcceptLine
         $script:w10kTransientInstalled = $false
     }
+}
+
+# Re-reads W10K_* env vars, re-applies config, re-registers custom items and transient state.
+function script:Initialize-W10kSettings {
+    $script:config = Read-W10kEnvironmentConfig
+    $script:engine.ApplyConfig($script:config)
+    Initialize-W10kGlyphs
+    Register-W10kCustomItems
+    try { Enable-W10kTransient ([bool]$script:config.TransientPrompt) } catch { }
+}
+
+# S22: re-read env vars and re-register w10k_item_* / w10k_command_* functions.
+function script:Invoke-W10kReload {
+    Initialize-W10kSettings
+    Write-Host 'w10k: configuration reloaded from W10K_* environment variables.' -ForegroundColor Green
+    $warnings = @(Get-W10kWarnings)
+    foreach ($w in $warnings) { Write-Host ('  warning: ' + $w) -ForegroundColor Yellow }
 }
 
 # S7: duration comes from PowerShell's own history timestamps for the command that just ran.
@@ -116,12 +365,16 @@ w10k - fast native prompt for PowerShell 7.4+
 
 Usage:
   w10k                 show this help
-  w10k status          show current settings
+  w10k status          show current settings, sources, items and warnings
+  w10k reload          re-read W10K_* env vars and custom item functions
   w10k version         show the module version
   w10k configure       open the interactive configurator
   w10k configure -h    configure help
-  w10k doctor          check profile, encoding, glyphs and fonts
+  w10k doctor          check profile, encoding, glyphs, fonts and config
   w10k doctor -Fix     apply the safe fixes (profile import, UTF-8)
+
+Configuration comes from W10K_* environment variables (process env, then
+User-scope env, then defaults). There is no config file.
 
 Options:
   -h, -Help            show help
@@ -147,9 +400,13 @@ Steps:
   5  transient        collapse the previous command line
   6  right prompt     command duration at the right edge
   7  time             current time: No | 12-hour | 24-hour
-  8  finish           overwrite the config or print it
+  8  finish           save the settings or print them
 
-Saved to ~/.config/w10k/w10k.json
+Saving writes only these seven settings as Windows User env vars and applies
+them now (no config file):
+  W10K_PRESET W10K_SEPARATOR W10K_COLOR_MODE W10K_HEIGHT
+  W10K_TRANSIENT W10K_RIGHT_PROMPT W10K_TIME
+(p) prints the assignments as env lines instead of saving.
 '@
 }
 
@@ -378,9 +635,9 @@ function script:Invoke-W10kConfigure {
 
                 # 8. Finish.
                 Write-W10kTitle 'Finish'
-                Write-Host '  (y)  Overwrite your current w10k config.' -ForegroundColor White
+                Write-Host '  (y)  Save these seven settings as Windows User env vars and apply now.' -ForegroundColor White
                 Write-Host ''
-                Write-Host '  (p)  Exit and print the config you just generated.' -ForegroundColor White
+                Write-Host '  (p)  Exit and print the W10K_* assignments without saving.' -ForegroundColor White
                 Write-Host ''
                 $ans = Read-W10kMenu 'yp'
                 if ($ans -eq 'q') { throw 'quit' }
@@ -405,23 +662,29 @@ function script:Invoke-W10kConfigure {
     }
 
     if ($saved -and $final) {
+        $assignments = Get-W10kEnvAssignments $final
         if ($printOnly) {
             Clear-Host
-            $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ('w10k-' + [guid]::NewGuid().ToString('N') + '.json')
-            $final.Save($tmp)
             Write-Host '  w10k config (not saved):' -ForegroundColor White
-            Get-Content -LiteralPath $tmp | ForEach-Object { Write-Host ('  ' + $_) }
-            Remove-Item -LiteralPath $tmp -Force
+            foreach ($key in $assignments.Keys) {
+                Write-Host ('  $env:' + $key + " = '" + [string]$assignments[$key] + "'")
+            }
             $script:engine.ApplyConfig($script:config)
             Enable-W10kTransient ([bool]$script:config.TransientPrompt)
             return
         }
-        $final.Save()
-        $script:config = $final
-        $script:engine.ApplyConfig($final)
-        Enable-W10kTransient ([bool]$final.TransientPrompt)
+        foreach ($key in $assignments.Keys) {
+            $value = [string]$assignments[$key]
+            [Environment]::SetEnvironmentVariable($key, $value, 'User')
+            [Environment]::SetEnvironmentVariable($key, $value, 'Process')
+        }
+        Initialize-W10kSettings
         Clear-Host
-        Write-Host ("  saved: {0}" -f [W10k.W10kConfig]::DefaultPath()) -ForegroundColor Green
+        Write-Host '  saved W10K_* user environment variables:' -ForegroundColor Green
+        foreach ($key in $assignments.Keys) {
+            Write-Host ('  {0}={1}' -f $key, $assignments[$key])
+        }
+        Write-Host '  Other W10K_* variables (colors, items, thresholds) were left untouched.' -ForegroundColor DarkGray
     }
     else {
         $script:engine.ApplyConfig($script:config)
@@ -613,11 +876,8 @@ function script:Invoke-W10kDoctor {
         Write-W10kCheck 'encoding' 'could not read the console output encoding' 'warn'
     }
 
-    $colorMode = [W10k.ColorSupport]::Detect([W10k.ColorPreference]$script:config.ColorMode)
-    $colorSource = if ($env:W10K_COLOR_MODE) { 'W10K_COLOR_MODE=' + $env:W10K_COLOR_MODE }
-        elseif ($script:config.ColorMode -ne [W10k.ColorPreference]::Auto) { 'config=' + $script:config.ColorMode }
-        else { 'auto' }
-    Write-W10kCheck 'colors' ('{0} ({1})' -f $colorMode, $colorSource) 'ok'
+    $colorMode = $script:engine.ColorMode
+    Write-W10kCheck 'colors' ('{0} ({1})' -f $colorMode, (Format-W10kColorModeSource)) 'ok'
 
     # Windows Terminal silently falls back when font.face is not an installed family, which is
     # how a working Nerd Font ends up rendering every powerline glyph as '?'.
@@ -649,9 +909,18 @@ function script:Invoke-W10kDoctor {
         Write-W10kCheck 'gitstatusd' 'bundled binary missing; git state will not render' 'bad'
     }
 
-    $cfgPath = [W10k.W10kConfig]::DefaultPath()
-    if (Test-Path -LiteralPath $cfgPath) { Write-W10kCheck 'config' $cfgPath 'ok' }
-    else { Write-W10kCheck 'config' ($cfgPath + ' (using defaults)') 'info' }
+    # Render one preview so custom item timings/errors and command items are exercised.
+    try { $null = $script:engine.RenderPreview() } catch { }
+
+    Write-W10kCheck 'config' ('environment only; ' + (Format-W10kSourceList)) 'ok'
+    $cfgWarnings = @(Get-W10kWarnings)
+    if ($cfgWarnings.Count -eq 0) { Write-W10kCheck 'config' 'every value is valid; all items resolved' 'ok' }
+    foreach ($w in $cfgWarnings) { Write-W10kCheck 'config' $w 'warn' }
+    $cmdDiag = @($script:engine.GetCommandItemDiagnostics())
+    if ($cmdDiag.Count -gt 0) {
+        $cmdDetail = ($cmdDiag | ForEach-Object { '{0}: cached {1} dir(s), pending {2}' -f $_.Name, $_.CachedDirectories, $_.Pending }) -join '; '
+        Write-W10kCheck 'commands' ('{0} item(s): {1}' -f $cmdDiag.Count, $cmdDetail) 'ok'
+    }
 
     Write-Host ''
     if (-not $Fix) {
@@ -703,6 +972,16 @@ function script:Invoke-W10kDoctor {
         return
     }
 
+    if ($Command.ToLowerInvariant() -eq 'reload') {
+        if ($Help -or ($Rest -contains '-h') -or ($Rest -contains '--help')) {
+            Write-Host 'Usage: w10k reload'
+            Write-Host 'Re-reads W10K_* environment variables and re-registers w10k_item_*/w10k_command_* functions.'
+            return
+        }
+        Invoke-W10kReload
+        return
+    }
+
     if ($Command.ToLowerInvariant() -eq 'doctor') {
         if ($Help -or ($Rest -contains '-h') -or ($Rest -contains '--help')) {
             Show-W10kDoctorHelp
@@ -723,16 +1002,30 @@ function script:Invoke-W10kDoctor {
             'w10k {0}' -f $ExecutionContext.SessionState.Module.Version
         }
         'status' {
-            'version     : {0}' -f $ExecutionContext.SessionState.Module.Version
-            'preset      : {0}' -f $script:config.Preset
-            'separator   : {0}' -f $script:config.Separator
-            'two-line    : {0}' -f $script:config.TwoLine
-            'transient   : {0}' -f $script:config.TransientPrompt
-            'right-prompt: {0}' -f $script:config.RightPrompt
-            'time        : {0}' -f $script:config.TimeFormat
-            'glyph mode  : {0}' -f $(if ($script:config.Separator -eq [W10k.PromptSeparator]::Ascii) { 'ascii' } elseif ($script:glyphFallback) { 'ascii (fallback)' } else { 'nerd' })
-            'cache dirs  : {0}' -f $script:engine.CacheCount
-            'config file : {0}' -f [W10k.W10kConfig]::DefaultPath()
+            $rightItems = @($script:engine.GetRightItems())
+            $warnings = @(Get-W10kWarnings)
+            $overrides = @($script:config.Colors.Keys | Sort-Object)
+            'version      : {0}' -f $ExecutionContext.SessionState.Module.Version
+            'preset       : {0}' -f $script:config.Preset
+            'separator    : {0}' -f $script:config.Separator
+            'glyph mode   : {0}' -f $(if ($script:config.Separator -eq [W10k.PromptSeparator]::Ascii) { 'ascii' } elseif ($script:glyphFallback) { 'ascii (fallback)' } else { 'nerd' })
+            'height       : {0}' -f $(if ($script:config.TwoLine) { 'two' } else { 'one' })
+            'transient    : {0}' -f $script:config.TransientPrompt
+            'right prompt : {0}' -f $script:config.RightPrompt
+            'time         : {0}' -f $script:config.TimeFormat
+            'color mode   : {0} ({1})' -f $script:engine.ColorMode, (Format-W10kColorModeSource)
+            'colors       : {0}' -f $(if ($overrides.Count -eq 0) { 'preset defaults' } else { $overrides -join ', ' })
+            'left items   : {0}' -f ((@($script:engine.GetLeftItems())) -join ' ')
+            'right items  : {0}' -f $(if ($rightItems.Count -eq 0) { '(none)' } else { $rightItems -join ' ' })
+            'items        : {0}' -f (Format-W10kItemsSummary)
+            'sources      : {0}' -f (Format-W10kSourceList)
+            'warnings     : {0}' -f $(if ($warnings.Count -eq 0) { 'none' } else { $warnings[0] })
+            if ($warnings.Count -gt 1) {
+                for ($i = 1; $i -lt $warnings.Count; $i++) {
+                    '               {0}' -f $warnings[$i]
+                }
+            }
+            'cache dirs   : {0}' -f $script:engine.CacheCount
         }
         default { Show-W10kHelp }
     }

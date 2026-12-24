@@ -1,5 +1,6 @@
 # Pressing Enter on an empty line adds no PowerShell history entry; the prompt runs again
 # with the previous entry still last. The duration must not be shown a second time.
+# Configuration is environment-only (S19).
 # Usage: pwsh -NoProfile -File tests/duration-stale-sim.ps1
 param([string] $Repo = (Split-Path -Parent $PSScriptRoot))
 $ErrorActionPreference = 'Stop'
@@ -8,14 +9,26 @@ $mod = Join-Path $root 'mod'
 New-Item -ItemType Directory -Force -Path $root | Out-Null
 try {
     & (Join-Path $Repo 'scripts/build-module.ps1') -OutDir $mod | Out-Null
-    $cfg = Join-Path $root 'w10k.json'
-    '{ "Version": 1, "Preset": "Lean", "Separator": "Nerd", "TwoLine": false, "TransientPrompt": false, "RightPrompt": false, "DurationThresholdMs": 2000, "WaitBudgetMs": 50 }' | Set-Content -LiteralPath $cfg -Encoding utf8
+    Get-ChildItem env: | Where-Object { $_.Name -like 'W10K_*' } | Remove-Item -ErrorAction SilentlyContinue
+    $env:W10K_PRESET = 'lean'
+    $env:W10K_SEPARATOR = 'nerd'
+    $env:W10K_HEIGHT = 'one'
+    $env:W10K_TRANSIENT = 'false'
+    $env:W10K_RIGHT_PROMPT = 'false'
+    $env:W10K_TIME = 'none'
+    $env:W10K_COLOR_MODE = 'auto'
+    $env:W10K_DURATION_THRESHOLD = '2000'
+    $env:W10K_WAIT_BUDGET = '50'
+    $env:W10K_LEFT_ITEMS = 'dir git duration time status'
+    $env:W10K_RIGHT_ITEMS = ','
+    foreach ($role in @('DIR','CLEAN','DIRTY','CONFLICT','STAGED','UNSTAGED','UNTRACKED','OK','FAIL','DURATION','TIME','RIBBON','BLOCK_TEXT','DIR_TEXT','SEPARATOR')) {
+        Set-Item -Path ('env:W10K_COLOR_' + $role) -Value 'none'
+    }
     $psm = Join-Path $mod 'W10k.psm1'
     # Fake history: a real interactive session cannot be driven here, and the module resolves
     # Get-History by name, so a global function shadows the cmdlet. Same Id twice = nothing ran.
     $probe = Join-Path $root 'probe.ps1'
     $template = @'
-$env:W10K_CONFIG_PATH = '__CFG__'
 Import-Module '__PSM__'
 $global:fakeId = 5
 $global:fakeMs = 2216
@@ -31,7 +44,7 @@ $after = (Strip (prompt)) -match '(\d+)s\b'
 "empty=$empty"
 "after=$after"
 '@
-    $template.Replace('__CFG__', $cfg).Replace('__PSM__', $psm) | Set-Content -LiteralPath $probe -Encoding utf8
+    $template.Replace('__PSM__', $psm) | Set-Content -LiteralPath $probe -Encoding utf8
     $lines = & pwsh -NoProfile -NoLogo -File $probe 2>&1 | ForEach-Object { ([string]$_).Trim() }
     $lines | ForEach-Object { $_ }
     $ok = ($lines -contains 'first=True') -and -not ($lines -contains 'empty=True') -and ($lines -contains 'after=True')
