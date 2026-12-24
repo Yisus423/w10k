@@ -41,7 +41,8 @@ w10k doctor -Fix   # add the missing startup import and set UTF-8 output
 
 ```pwsh
 w10k configure   # wizard: font/glyphs, style, colors, height, transient, right prompt, time
-w10k status      # current settings and cache size
+w10k status      # current settings, sources, items and warnings
+w10k reload      # re-read W10K_* env vars and custom item functions
 ```
 
 Each step shows every option with its own live preview, like `p10k configure`
@@ -56,10 +57,156 @@ and `tide configure`:
 | 5 | transient prompt |
 | 6 | duration at the right edge |
 | 7 | current time: No / 12-hour / 24-hour |
-| 8 | overwrite the config or print it |
+| 8 | save the settings or print them as env assignments |
 
 Keys: `1..4` pick, `y`/`n` answer, `r` restarts, `q` quits, `Esc` quits.
-Settings live in `~/.config/w10k/w10k.json` (override with `W10K_CONFIG_PATH`).
+
+Settings come from `W10K_*` environment variables; there is no config file.
+`w10k configure` writes only the seven settings it owns (`W10K_PRESET`,
+`W10K_SEPARATOR`, `W10K_COLOR_MODE`, `W10K_HEIGHT`, `W10K_TRANSIENT`,
+`W10K_RIGHT_PROMPT`, `W10K_TIME`) as Windows User-scope environment variables,
+mirrors them into the current process and applies them immediately. Choosing
+`(p)` prints `$env:W10K_* = '...'` lines instead of saving.
+
+## Configuration (environment variables)
+
+Configuration is environment-only. Each key is resolved in this order:
+
+1. the current process environment (`$env:W10K_*`),
+2. the Windows User-scope environment (what `w10k configure` and
+   `[Environment]::SetEnvironmentVariable(..., 'User')` write),
+3. the default.
+
+There is no config file, no JSON and no `W10K_CONFIG_PATH`. w10k reads the
+environment at import, on `w10k reload`, and after the wizard saves, so after
+changing `$env:W10K_*` in a session run `w10k reload` (new shells pick up the
+User-scope values at import).
+
+| variable | values | default |
+| --- | --- | --- |
+| `W10K_PRESET` | `lean`, `classic`, `rainbow`, `pure` | `lean` |
+| `W10K_SEPARATOR` | `nerd`, `ascii` | `nerd` |
+| `W10K_HEIGHT` | `one`, `two` | `one` |
+| `W10K_TRANSIENT` | `true`/`false` (`1`/`0`, `yes`/`no`, `on`/`off`) | `false` |
+| `W10K_RIGHT_PROMPT` | boolean, same spellings | `false` |
+| `W10K_TIME` | `none`, `12`, `24` | `none` |
+| `W10K_COLOR_MODE` | `truecolor`, `256`, `8`, `auto` | `auto` (detect) |
+| `W10K_DURATION_THRESHOLD` | milliseconds (integer >= 0) | `2000` |
+| `W10K_WAIT_BUDGET` | milliseconds (integer >= 0) | `50` |
+| `W10K_LEFT_ITEMS` | item names, comma or space separated | default layout |
+| `W10K_RIGHT_ITEMS` | item names, comma or space separated | default layout |
+| `W10K_COLOR_<ROLE>` | color syntax below | preset palette |
+
+Invalid values fall back to their defaults and are listed as warnings by
+`w10k status` and `w10k doctor`. Personal palettes belong in your own profile
+or User-scope env, never in the repo presets:
+
+```pwsh
+$env:W10K_COLOR_DIR = '#59C2FF'
+$env:W10K_COLOR_RIBBON = 'theme:4'
+```
+
+## Items and layout
+
+`W10K_LEFT_ITEMS` and `W10K_RIGHT_ITEMS` choose the segments and their order.
+Built-ins are `dir`, `git`, `duration`, `time`, `status` and `newline`, plus
+any custom items you define below. An unset list uses the default layout:
+
+| mode | left | right |
+| --- | --- | --- |
+| right prompt off | `dir git duration time status` | (none) |
+| right prompt on, one line | `dir git status` | `duration time` |
+| two lines | `dir git duration time newline status` | (none) |
+
+An explicit list owns its order, and an explicit non-empty right list turns
+the right prompt on. `newline` moves the line break into the item list.
+Right-side `duration` and `time` use the shared right-block renderer (Classic
+ribbon, Rainbow blocks); other right items render inline in the right block.
+
+## Custom items
+
+Custom items are PowerShell functions named `w10k_item_<name>` (synchronous)
+or `w10k_command_<name>` (asynchronous command). They are resolved once at
+import and on `w10k reload`, and only invoked when `<name>` appears in the
+active left or right item list. Define them in your profile (or current
+session) and run `w10k reload` after editing them in the same session.
+
+### Fast sync items: `w10k_item_<name>`
+
+```pwsh
+function global:w10k_item_hello {
+    param($Context)
+    [pscustomobject]@{ Text = 'hi'; Foreground = '#00ff00'; Background = 'ansi:4' }
+}
+$env:W10K_LEFT_ITEMS = 'dir hello git status'
+```
+
+- Return a string (styled by the preset) or an object/hashtable with `Text`
+  and optional `Foreground` / `Background` (same color syntax as
+  `W10K_COLOR_<ROLE>`).
+- `$Context` exposes `Cwd`, `Success`, `DurationMs`, `Now`, `Ascii`, and
+  `Git` (`null` outside a repository; otherwise `Branch`, `Ahead`, `Behind`,
+  `Staged`, `Unstaged`, `Untracked`, `Conflicted`, `RepoState`).
+- Sync items run on the prompt path, so they block the prompt. Keep them to
+  in-memory lookups; anything over 50 ms is flagged as slow by `w10k status`
+  and `w10k doctor` with a hint to move it to a command item.
+- A thrown error omits the item and is reported by `w10k status` / `doctor`.
+
+### Async command items: `w10k_command_<name>`
+
+```pwsh
+function global:w10k_command_node {
+    @{
+        Command   = 'node'
+        Arguments = '--version'
+        Pattern   = 'v(?<value>[\d.]+)'
+        Format    = 'node {value}'
+        Prefix    = ''
+        Suffix    = ''
+        CacheMs   = 30000
+        TimeoutMs = 10000
+    }
+}
+$env:W10K_RIGHT_ITEMS = 'duration time node'
+```
+
+- The function is a pure descriptor evaluated at import/reload, never per
+  prompt. Fields: `Command`, `Arguments`, optional `Pattern`, `Format`
+  (default `{value}`), `Prefix`, `Suffix`, `CacheMs` (default 30000),
+  `TimeoutMs` (default 10000), and optional `Foreground` / `Background`.
+- `Pattern` is a .NET regular expression searched multiline in trimmed
+  stdout; the `value` group (else the first group, else the whole match) is
+  substituted into `{value}`. Without `Pattern`, trimmed stdout is used.
+- The engine runs the command in the background and caches the formatted
+  result per working directory. The prompt renders only the cached value: the
+  first render shows nothing, the value appears on the next prompt, and it
+  refreshes after `CacheMs` (one in-flight request per name + directory).
+- A timeout kills the process tree and keeps the last good value; a failure
+  keeps the last good value, backs off at least `max(1000, CacheMs)` ms, and
+  is reported by `w10k status` / `doctor`.
+- If both `w10k_item_<name>` and `w10k_command_<name>` exist, the sync item
+  wins with a warning. Names colliding with built-ins (`dir`, `git`,
+  `duration`, `time`, `status`, `newline`) are ignored with a warning.
+
+Agents extending w10k should load `skills/w10k-extend/SKILL.md`.
+
+## Known limitations and gaps
+
+- Async command values update on the next prompt; w10k does not repaint
+  mid-line on Windows.
+- The command cache is in memory per shell: each new shell runs the command
+  once per directory before its value appears.
+- Sync custom items block the prompt; they are for fast lookups only.
+- Right-side items other than `duration` and `time` render inline in the
+  right block instead of preset block styles.
+- `w10k configure` writes only its seven keys; color overrides, item lists
+  and thresholds are left untouched.
+- `w10k status` / `doctor` report invalid env values, unknown items and
+  failing or slow items as warnings; `doctor -Fix` does not edit environment
+  variables.
+- No JSON config or migration path exists (there was no released version).
+- Pure stays single-line without context/virtualenv segments, and the
+  duration threshold is one shared value rather than per-preset.
 
 ## Glyphs show as `?`
 
@@ -103,15 +250,23 @@ What reaches the terminal still follows the resolved color mode:
   dirty/duration, red conflict, cyan time), like p10k's 8-color style. Theme
   slots are already basic.
 
-`W10K_COLOR_MODE` forces a mode: `truecolor`, `256` or `8`. It is read when
-the module imports and on every configuration apply. The wizard's step 3
-**Prompt colors** (p10k's `Prompt Colors`) saves `ColorMode` in the config:
-`Auto` (terminal detection, the default), `TrueColor`, `Ansi256` or `Ansi8`.
-Precedence is `W10K_COLOR_MODE`, then a non-`Auto` `ColorMode`, then terminal
-detection. `w10k doctor` prints the resolved mode and where it came from.
-Theme overrides (such as the Ayu Gold scheme) belong in your own dotfiles,
-through the environment-variable configuration described below - they are not
-baked into the presets.
+`W10K_COLOR_MODE` selects the mode: `truecolor`, `256`, `8`, or `auto` (or
+unset) for terminal detection. The wizard's step 3 **Prompt colors** (p10k's
+`Prompt Colors`) writes the same variable as a User-scope env var; there is
+no separate config value. `w10k doctor` prints the resolved mode and where
+it came from.
+
+Every palette role can be overridden with `W10K_COLOR_<ROLE>`:
+
+- roles: `DIR`, `CLEAN`, `DIRTY`, `CONFLICT`, `STAGED`, `UNSTAGED`,
+  `UNTRACKED`, `OK`, `FAIL`, `DURATION`, `TIME`, `RIBBON` (shared-ribbon
+  presets), `BLOCK_TEXT`, `DIR_TEXT`, `SEPARATOR` (thin sub-separator glyph);
+- syntax: `#RRGGBB`, an xterm index `16`-`255`, `ansi:0-7` / `theme:0-7`
+  (basic terminal-theme slot), or `none` / `default` (no override);
+- an invalid value is ignored with a warning in `w10k status` / `w10k doctor`.
+
+Personal palettes (such as Ayu Gold) belong in your own profile env
+assignments, never in the repo presets.
 
 ## How it works
 
@@ -163,13 +318,13 @@ while p10k rounds (`7m 37s`); w10k follows p10k.
 
 ## Current time
 
-The wizard's last question, like p10k's `Show current time?`, sets `TimeFormat`:
-`None` (default), `Hour12` or `Hour24`.
+The wizard's last question, like p10k's `Show current time?`, writes
+`W10K_TIME`: `none` (default), `12` or `24`.
 
-| format | shown at 16:23:42 |
+| value | shown at 16:23:42 |
 | --- | --- |
-| `Hour24` | `16:23:42` |
-| `Hour12` | `04:23:42 PM` |
+| `24` | `16:23:42` |
+| `12` | `04:23:42 PM` |
 
 When the right prompt is on, the time sits on the right edge right after the
 duration; otherwise it follows the duration inline. The wizard previews each
@@ -178,11 +333,6 @@ deterministic, while the real prompt reads the system clock.
 
 ## Before 1.0
 
-- **Environment-variable configuration.** Settings are a single JSON file
-  (`~/.config/w10k/w10k.json`). They should be driven by environment variables
-  (Tide-style) and be extensible (custom left/right segments and theme colors,
-  keeping personal palettes in the user's dotfiles), keeping the JSON only as a
-  migration path.
 - **Automated tests in a clean environment.** The C# suite and the piped
   ConsoleHost scripts run on this machine, and the installer simulations live in
   `%TEMP%`. Add CI (or a disposable Windows environment) that installs from

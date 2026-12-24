@@ -1,6 +1,6 @@
 # w10k handoff — next sessions (2026-12-16)
 
-State: branch `feat/w10k-v1`, HEAD: tip of `feat/w10k-v1`, module version 0.3.10 (0.3.10 installed side-by-side; older shells keep running until restart). Unpushed commits exist; push/PR/merge stay user decisions. Current behavior specs live in `odd/tasks/w10k.md` (S1–S18, T1–T34, L1–L41). Worktree is clean after the palette parity commit.
+State: branch `feat/w10k-v1`, HEAD: tip of `feat/w10k-v1`, module version 0.4.0. Unpushed commits exist; push/PR/merge stay user decisions. Current behavior specs live in `odd/tasks/w10k.md` (S1–S24, T1–T38, L1–L43). Worktree is clean after the env-config/extensibility commits.
 
 ## Session 1 — Shell startup performance (done 2026-12-16, commit `296c580`)
 
@@ -71,33 +71,23 @@ The old 0.3.0 DLL was locked by the Herdr shell and the Windows Terminal shell, 
 - Wizard step 3 **Prompt Colors** now offers `(1) TrueColor (24-bit).` / `(2) 256 colors.` / `(3) 8 colors.`, each with a live preview; 8 colors looks like p10k's 8-color style. `ColorPreference.Ansi8` serialized by name; `W10K_COLOR_MODE=8` (also 8color/ansi8) forces it; precedence unchanged (env > non-Auto config > detection). `JoinTransitions`/`SgrEnd` understand basic SGR so Rainbow arrows stay seamless. `w10k doctor` shows `colors Ansi8 (config=Ansi8)`.
 - Evidence: 106/106 C# tests (new Ansi8 mapping, basic SGR style/render across presets, JoinTransitions in 8-color, ColorSupport Ansi8 rows, ConfigTests Ansi8 round-trip + RenderPreview); `tests/colors-sim.ps1` 8 cases PASS (new config Ansi8 over WT, env 8 over config TrueColor); time/duration sims PASS; ConPTY wizard run shows step 3's three previews and saves `"ColorMode": "Ansi8"`; installed 0.3.8 and probed installed module (help step 3, doctor source, prompts in 8/256/truecolor and env 8 override). See `odd/tasks/w10k.md` T32/L39.
 
-## Session 2 — Configuration redesign (env vars, extensible)
+## Session 2 — Env-only config and extensibility (done 2026-12-24, 0.4.0)
 
-Why: user calls the current config "horrible": a single JSON blob, not extensible like tide/p10k.
+Implemented as approved in L42: the JSON config (`~/.config/w10k/w10k.json`, `W10K_CONFIG_PATH`, `Load/Save/DefaultPath`) is gone. `W10kConfig` reads `W10K_*` env vars (process env > Windows User-scope env > defaults), records invalid values in `Warnings`, and parses item lists and color overrides. `w10k configure` writes only its seven keys (`W10K_PRESET`, `W10K_SEPARATOR`, `W10K_COLOR_MODE`, `W10K_HEIGHT`, `W10K_TRANSIENT`, `W10K_RIGHT_PROMPT`, `W10K_TIME`) as User-scope env vars, mirrors them into the process and applies; `(p)` prints `$env:W10K_* = '...'` lines. `w10k reload` re-reads env and re-registers item functions.
 
-Current state:
-- `src/W10k.Core/W10kConfig.cs` has `Version`, `Preset` (Lean/Classic/Rainbow/Pure), `Separator` (Nerd/Ascii), `TwoLine`, `TransientPrompt`, `RightPrompt`, `TimeFormat` (None/Hour12/Hour24), `ColorMode` (Auto/TrueColor/Ansi256/Ansi8), `DurationThresholdMs`, `WaitBudgetMs`.
-- Stored as JSON at `~/.config/w10k/w10k.json`; `W10K_CONFIG_PATH` overrides the path; malformed/missing file falls back to defaults; `w10k configure` saves it.
-- `SPEC.md` mentions configurable `LeftSegments`/`RightSegments` and says `w10k configure` generates `~/.config/w10k/w10k.json`; update spec if storage changes.
+Extensibility: `W10K_LEFT_ITEMS`/`W10K_RIGHT_ITEMS` (built-ins `dir git duration time status newline`; defaults preserve the old layouts; `newline` owns the line break), `W10K_COLOR_<ROLE>` overrides (`#RRGGBB`, xterm 16-255, `ansi:0-7`/`theme:0-7`, `none`), sync items `function global:w10k_item_<name>` (`$Context`: Cwd/Success/DurationMs/Now/Ascii/Git; returns text or Text/Foreground/Background; >50 ms slow warning; errors omit the item), and async command items `function global:w10k_command_<name>` (pure descriptor evaluated on import/reload; background process, per-cwd cache, `CacheMs`/TTL with one in-flight request, `TimeoutMs` kills the tree and keeps the last good value, failure backoff max(1000, CacheMs), sync item wins on name clash, built-in collisions warned).
 
-User direction (not yet designed or approved): environment-variable-driven configuration (Tide-like) and extensibility instead of one JSON blob.
+Gaps documented in README/SPEC: async values appear on the next prompt (no mid-line repaint on Windows), in-memory per-shell cache, sync items block the prompt, custom/right items beyond duration/time render inline, configure touches only its keys, doctor -Fix never edits env vars, no JSON migration path, Pure stays single-line and duration threshold is shared.
 
-Decisions for that session:
-- Environment-variable naming scheme and precedence (env vs file vs profile values).
-- What persists, and what `w10k configure` writes.
-- Extensibility model: custom segments / left and right segment lists, and how users add them.
-- Backward compatibility and migration for existing `w10k.json` / `W10K_CONFIG_PATH`.
-- Inspect local references: `C:\Users\jesus\proyectos\tide` and `C:\Users\jesus\proyectos\powerlevel10k`.
-- Preserve `w10k configure` UX and `-h` on every CLI.
+Docs/skill: README/SPEC/odd/HANDOFF updated; `skills/w10k-extend/SKILL.md` added; sims converted to env config and new `tests/extend-sim.ps1`. Evidence in `odd/tasks/w10k.md` T35-T38/L43.
 
 ## Release blockers (before 1.0)
 
 User's release list (2026-12-17); the same items are documented in README "Before 1.0":
 
-1. **Environment-variable configuration + extensible segments + theme colors.** Session 2 below; personal palettes (Ayu) live in the user's dotfiles, not the presets; keep the JSON as a migration path only.
-2. **CI or a disposable Windows environment.** Install from scratch and run the C# suite, the installer simulations and the piped prompt scripts, so a release cannot depend on this machine's fonts, encoding or shell setup. This absorbs backlog R3-2 (durable Pester tests).
+1. **CI or a disposable Windows environment.** Install from scratch and run the C# suite, the installer simulations and the piped prompt scripts, so a release cannot depend on this machine's fonts, encoding or shell setup. This absorbs backlog R3-2 (durable Pester tests).
 
-Done: 256-color output mode (0.3.5), current time segment + wizard step (0.3.6), prompt-colors wizard step + ColorMode config (0.3.7), 8-color ANSI option (0.3.8) and p10k/tide palette parity (0.3.9), see above.
+Done: 256-color output mode (0.3.5), current time segment + wizard step (0.3.6), prompt-colors wizard step + ColorMode config (0.3.7), 8-color ANSI option (0.3.8), p10k/tide palette parity (0.3.9), env-only config, item lists, env color overrides, sync/async custom items, `w10k reload` and the user extension skill (0.4.0), see above.
 ## Backlog (native-review follow-ups, not started)
 
 - Staging/rollback for partial install copies (`scripts/install.ps1`, R4-1 deeper half).
@@ -112,7 +102,7 @@ Done: 256-color output mode (0.3.5), current time segment + wizard step (0.3.6),
 
 - Session 1: "Read odd/HANDOFF.md Session 1. Measure and fix pwsh startup for W10k: replace the slow Add-Type DLL loading if safe, verify tests, and report measured before/after. Keep scope to startup performance."
 - Session 2a — Engram mirror (DONE 2026-12-24, fresh session): stored as observations 1328 + 1330; see the Engram section below.
-- Session 2b — Config redesign: "Read odd/HANDOFF.md Session 2. Design the environment-variable-driven, extensible config for w10k; inspect the local tide/p10k clones; propose the design and get my approval before coding."
+- Session 2b — Config redesign (DONE 2026-12-24, 0.4.0): see Session 2 above; evidence in `odd/tasks/w10k.md` T35-T38/L43.
 
 ## Engram memory persistence (diagnosed 2026-12-19, RESOLVED 2026-12-24)
 

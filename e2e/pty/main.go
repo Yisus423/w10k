@@ -33,15 +33,13 @@ func main() {
 		return
 	}
 	root := `C:\Users\jesus\proyectos\w10k`
-	cfg := os.Getenv("TEMP") + `\w10k-wiz3-cfg.json`
-	_ = os.Remove(cfg)
 	cols, rows := 150, 40
 	p, _ := xpty.NewPty(cols, rows)
 	defer p.Close()
 	cmd := exec.Command("pwsh", "-NoLogo", "-NoExit", "-NoProfile", "-File",
 		root+`\spike\run-module.ps1`, "-ModuleDir", root+`\out\W10k-o3`)
 	cmd.Dir = root
-	cmd.Env = append(os.Environ(), "TERM=xterm-256color", "W10K_CONFIG_PATH="+cfg,
+	cmd.Env = append(os.Environ(), "TERM=xterm-256color",
 		"W10K_CACHE_PATH="+os.Getenv("TEMP")+`\w10k-wiz3-cache.json`)
 	if err := p.Start(cmd); err != nil { panic(err) }
 	emu := cvt.NewSafeEmulator(cols, rows)
@@ -77,11 +75,9 @@ func main() {
 	send(emu, "2", 900)
 	dump(emu, "Q8 finish")
 
-	send(emu, "y", 1200)
-	dump(emu, "saved")
-
-	send(emu, "Get-Content $env:W10K_CONFIG_PATH -Raw\r", 900)
-	dump(emu, "saved json")
+	// p prints $env:W10K_* assignments without touching the user's persisted env.
+	send(emu, "p", 1200)
+	dump(emu, "printed env assignments")
 
 	send(emu, "echo hi\r", 1400)
 	dump(emu, "real prompt")
