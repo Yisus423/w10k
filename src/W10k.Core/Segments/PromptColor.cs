@@ -35,4 +35,52 @@ public readonly record struct PromptColor(PromptColorKind Kind, byte R, byte G, 
 
     /// <summary>Palette index for Xterm and Theme colors.</summary>
     public int Index => R;
+
+    /// <summary>
+    /// Parses a W10K_COLOR_&lt;ROLE&gt; / custom item color string (S21): `#RRGGBB`,
+    /// xterm index 16-255, `ansi:0-7` / `theme:0-7`, or `none`/`default` (explicitly no override).
+    /// Returns false for invalid input; `ignored` is true for the explicit no-override words.
+    /// </summary>
+    public static bool TryParse(string? raw, out PromptColor color, out bool ignored)
+    {
+        color = default;
+        ignored = false;
+        string s = raw?.Trim() ?? string.Empty;
+        if (s.Length == 0) return false;
+        string low = s.ToLowerInvariant();
+        if (low is "none" or "default") { ignored = true; return false; }
+
+        if (low.StartsWith('#'))
+        {
+            if (s.Length == 7
+                && byte.TryParse(s.AsSpan(1, 2), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out byte r)
+                && byte.TryParse(s.AsSpan(3, 2), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out byte g)
+                && byte.TryParse(s.AsSpan(5, 2), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out byte b))
+            {
+                color = FromRgb(r, g, b);
+                return true;
+            }
+            return false;
+        }
+
+        if (low.StartsWith("ansi:", StringComparison.Ordinal) || low.StartsWith("theme:", StringComparison.Ordinal))
+        {
+            string slot = low[(low.IndexOf(':') + 1)..];
+            if (int.TryParse(slot, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int idx)
+                && idx is >= 0 and <= 7)
+            {
+                color = Theme(idx);
+                return true;
+            }
+            return false;
+        }
+
+        if (int.TryParse(s, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int x)
+            && x is >= 16 and <= 255)
+        {
+            color = Xterm(x);
+            return true;
+        }
+        return false;
+    }
 }

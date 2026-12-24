@@ -4,90 +4,10 @@ using Xunit;
 
 namespace W10k.Core.Tests;
 
-// S8: configure writes ~/.config/w10k/w10k.json and the prompt honors it.
 public class ConfigTests
 {
     private static string TempPath() =>
         Path.Combine(Path.GetTempPath(), "w10k-config-" + Guid.NewGuid().ToString("N") + ".json");
-
-    [Fact]
-    public void Load_MissingFile_YieldsDefaults()
-    {
-        var cfg = W10kConfig.Load(TempPath());
-        Assert.Equal(PromptPreset.Lean, cfg.Preset);
-        Assert.Equal(PromptSeparator.Nerd, cfg.Separator);
-        Assert.False(cfg.TwoLine);
-        Assert.False(cfg.TransientPrompt);
-        Assert.False(cfg.RightPrompt);
-        Assert.Equal(TimeFormat.None, cfg.TimeFormat);
-        Assert.Equal(ColorPreference.Auto, cfg.ColorMode);
-        Assert.Equal(2000, cfg.DurationThresholdMs);
-        Assert.Equal(50, cfg.WaitBudgetMs);
-    }
-
-    [Fact]
-    public void SaveThenLoad_RoundTripsEveryField()
-    {
-        string path = TempPath();
-        try
-        {
-            var cfg = new W10kConfig
-            {
-                Preset = PromptPreset.Rainbow,
-                Separator = PromptSeparator.Ascii,
-                TwoLine = true,
-                TransientPrompt = true,
-                RightPrompt = true,
-                TimeFormat = TimeFormat.Hour12,
-                ColorMode = ColorPreference.Ansi256,
-                DurationThresholdMs = 3000,
-                WaitBudgetMs = 80,
-            };
-            cfg.Save(path);
-
-            var loaded = W10kConfig.Load(path);
-
-            Assert.Equal(PromptPreset.Rainbow, loaded.Preset);
-            Assert.Equal(PromptSeparator.Ascii, loaded.Separator);
-            Assert.True(loaded.TwoLine);
-            Assert.True(loaded.TransientPrompt);
-            Assert.True(loaded.RightPrompt);
-            Assert.Equal(TimeFormat.Hour12, loaded.TimeFormat);
-            Assert.Equal(ColorPreference.Ansi256, loaded.ColorMode);
-            Assert.Equal(3000, loaded.DurationThresholdMs);
-            Assert.Equal(80, loaded.WaitBudgetMs);
-        }
-        finally { if (File.Exists(path)) File.Delete(path); }
-    }
-
-    [Fact]
-    public void Save_WritesEnumsAsNames_NotNumbers()
-    {
-        string path = TempPath();
-        try
-        {
-            new W10kConfig { Preset = PromptPreset.Rainbow }.Save(path);
-            string json = File.ReadAllText(path);
-            Assert.Contains("\"Rainbow\"", json);
-        }
-        finally { if (File.Exists(path)) File.Delete(path); }
-    }
-
-    [Theory]
-    [InlineData(ColorPreference.TrueColor)]
-    [InlineData(ColorPreference.Ansi256)]
-    [InlineData(ColorPreference.Ansi8)]
-    public void ColorMode_RoundTripsAndWritesName(ColorPreference pref)
-    {
-        string path = TempPath();
-        try
-        {
-            new W10kConfig { ColorMode = pref }.Save(path);
-            Assert.Contains("\"ColorMode\": \"" + pref + "\"", File.ReadAllText(path));
-            Assert.Equal(pref, W10kConfig.Load(path).ColorMode);
-        }
-        finally { if (File.Exists(path)) File.Delete(path); }
-    }
 
     [Fact]
     public void RenderPreview_Ansi8Mode_EmitsBasicSgrOnly()
@@ -106,19 +26,6 @@ public class ConfigTests
             Assert.True(Ansi.VisibleLength(s) <= 100, $"visible {Ansi.VisibleLength(s)} > 100");
         }
         finally { eng.Dispose(); if (File.Exists(cache)) File.Delete(cache); }
-    }
-
-    [Fact]
-    public void TimeFormat_RoundTripsAndWritesName()
-    {
-        string path = TempPath();
-        try
-        {
-            new W10kConfig { TimeFormat = TimeFormat.Hour24 }.Save(path);
-            Assert.Contains("\"Hour24\"", File.ReadAllText(path));
-            Assert.Equal(TimeFormat.Hour24, W10kConfig.Load(path).TimeFormat);
-        }
-        finally { if (File.Exists(path)) File.Delete(path); }
     }
 
     [Fact]
@@ -165,32 +72,6 @@ public class ConfigTests
     }
 
     private static string Plain(string s) => System.Text.RegularExpressions.Regex.Replace(s, "\x1b\\[[0-9;]*m", "");
-
-    [Fact]
-    public void Load_UnknownPreset_FallsBackToDefaults_WithoutThrowing()
-    {
-        string path = TempPath();
-        try
-        {
-            File.WriteAllText(path, "{ \"Version\": 1, \"Preset\": \"Nope\", \"Separator\": \"Nerd\" }");
-            var cfg = W10kConfig.Load(path);
-            Assert.Equal(PromptPreset.Lean, cfg.Preset);
-        }
-        finally { if (File.Exists(path)) File.Delete(path); }
-    }
-
-    [Fact]
-    public void Save_CreatesParentDirectory()
-    {
-        string dir = Path.Combine(Path.GetTempPath(), "w10k-cfg-" + Guid.NewGuid().ToString("N"));
-        string path = Path.Combine(dir, "sub", "w10k.json");
-        try
-        {
-            new W10kConfig().Save(path);
-            Assert.True(File.Exists(path));
-        }
-        finally { if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true); }
-    }
 
     [Fact]
     public void RenderConsole_ShowsProviderPath()

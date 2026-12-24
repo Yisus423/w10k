@@ -23,6 +23,27 @@ public static class ColorSupport
 {
     public const string EnvVar = "W10K_COLOR_MODE";
 
+    /// <summary>
+    /// Parses W10K_COLOR_MODE (S19): truecolor, 256, 8 (aliases accepted) or auto.
+    /// Invalid values return false so the config can warn and fall back to detection.
+    /// </summary>
+    public static bool TryParsePreference(string? raw, out ColorPreference preference)
+    {
+        preference = ColorPreference.Auto;
+        if (string.IsNullOrWhiteSpace(raw)) return false;
+        switch (raw.Trim().ToLowerInvariant())
+        {
+            case "auto": preference = ColorPreference.Auto; return true;
+            case "truecolor": case "true-color": case "24bit": case "24-bit":
+                preference = ColorPreference.TrueColor; return true;
+            case "256": case "256color": case "256-color": case "ansi256":
+                preference = ColorPreference.Ansi256; return true;
+            case "8": case "8color": case "8-color": case "ansi8":
+                preference = ColorPreference.Ansi8; return true;
+            default: return false;
+        }
+    }
+
     /// <summary>Pure resolver: the environment values in, the mode out (testable without env).</summary>
     public static ColorMode Resolve(string? forced, string? colorTerm, string? term, string? termProgram, string? wtSession)
         => TryForced(forced, out ColorMode mode) ? mode : DetectFrom(colorTerm, term, termProgram, wtSession);
@@ -46,31 +67,16 @@ public static class ColorSupport
     private static bool TryForced(string? forced, out ColorMode mode)
     {
         mode = default;
-        if (string.IsNullOrWhiteSpace(forced)) return false;
-        switch (forced.Trim().ToLowerInvariant())
+        // Any other value (including auto) is not a forced mode: use preference or detection.
+        if (!TryParsePreference(forced, out ColorPreference pref) || pref == ColorPreference.Auto) return false;
+        mode = pref switch
         {
-            case "truecolor":
-            case "true-color":
-            case "24bit":
-            case "24-bit":
-                mode = ColorMode.TrueColor;
-                return true;
-            case "256":
-            case "256color":
-            case "256-color":
-            case "ansi256":
-                mode = ColorMode.Ansi256;
-                return true;
-            case "8":
-            case "8color":
-            case "8-color":
-            case "ansi8":
-                mode = ColorMode.Ansi8;
-                return true;
-            // Any other value is a typo: fall through to the preference or detection.
-            default:
-                return false;
-        }
+            ColorPreference.TrueColor => ColorMode.TrueColor,
+            ColorPreference.Ansi256 => ColorMode.Ansi256,
+            ColorPreference.Ansi8 => ColorMode.Ansi8,
+            _ => ColorMode.TrueColor,
+        };
+        return true;
     }
 
     private static ColorMode DetectFrom(string? colorTerm, string? term, string? termProgram, string? wtSession)

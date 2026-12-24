@@ -292,11 +292,14 @@ public class SegmentsTests
         finally { if (File.Exists(cache)) File.Delete(cache); }
     }
     [Fact]
-    public void Status_OneLineTwoLineAndAscii()
+    public void Status_OneLineAndAscii_AndNeverInsertsNewline()
     {
         Assert.StartsWith(" ", Plain(new StatusSegment().Render(new PromptContext { Cwd = "x", Success = true })!));
         Assert.Contains("❯ ", Plain(new StatusSegment().Render(new PromptContext { Cwd = "x", Success = true })!));
-        Assert.StartsWith("\n", Plain(new StatusSegment().Render(new PromptContext { Cwd = "x", Success = true, TwoLine = true })!));
+        // S20: the line break moved to the 'newline' item; the status segment never inserts one.
+        string twoLine = new StatusSegment().Render(new PromptContext { Cwd = "x", Success = true, TwoLine = true })!;
+        Assert.StartsWith(" ", Plain(twoLine));
+        Assert.DoesNotContain("\n", twoLine);
         Assert.Contains("> ", Plain(new StatusSegment().Render(new PromptContext { Cwd = "x", Success = true, Ascii = true })!));
     }
 

@@ -22,12 +22,44 @@ public sealed record PromptStyle(
     bool ShowDuration,
     PromptColor? SharedBackground = null,
     PromptColor BlockText = default,
-    PromptColor DirBlockText = default)
+    PromptColor DirBlockText = default,
+    PromptColor? SeparatorColor = null)
 {
     /// <summary>Color depth this style emits (S14/S17): TrueColor, xterm 256 indices or basic ANSI 8.</summary>
     public ColorMode Mode { get; init; } = ColorMode.TrueColor;
 
-    private static readonly PromptColor SubSeparator = PromptColor.Xterm(246);
+    private PromptColor SubSeparator => SeparatorColor ?? PromptColor.Xterm(246);
+
+    /// <summary>
+    /// Applies W10K_COLOR_&lt;ROLE&gt; overrides (S21) on top of the preset palette. RIBBON only
+    /// overrides shared-ribbon presets (Classic); other roles map straight to their field.
+    /// </summary>
+    public PromptStyle WithColors(IReadOnlyDictionary<ColorRole, PromptColor>? overrides)
+    {
+        if (overrides is null || overrides.Count == 0) return this;
+        PromptColor Pick(ColorRole role, PromptColor current) =>
+            overrides.TryGetValue(role, out PromptColor c) ? c : current;
+        return this with
+        {
+            DirFg = Pick(ColorRole.Dir, DirFg),
+            CleanFg = Pick(ColorRole.Clean, CleanFg),
+            DirtyFg = Pick(ColorRole.Dirty, DirtyFg),
+            ConflictFg = Pick(ColorRole.Conflict, ConflictFg),
+            StagedFg = Pick(ColorRole.Staged, StagedFg),
+            UnstagedFg = Pick(ColorRole.Unstaged, UnstagedFg),
+            UntrackedFg = Pick(ColorRole.Untracked, UntrackedFg),
+            OkFg = Pick(ColorRole.Ok, OkFg),
+            FailFg = Pick(ColorRole.Fail, FailFg),
+            DurationFg = Pick(ColorRole.Duration, DurationFg),
+            TimeFg = Pick(ColorRole.Time, TimeFg),
+            SharedBackground = SharedBackground is PromptColor ribbon && overrides.TryGetValue(ColorRole.Ribbon, out PromptColor newRibbon)
+                ? newRibbon
+                : SharedBackground,
+            BlockText = Pick(ColorRole.BlockText, BlockText),
+            DirBlockText = Pick(ColorRole.DirText, DirBlockText),
+            SeparatorColor = overrides.TryGetValue(ColorRole.Separator, out PromptColor sep) ? sep : SeparatorColor,
+        };
+    }
 
     /// <summary>
     /// Palettes mirror p10k's wizard templates (internal/wizard.zsh lean/classic/rainbow/pure
