@@ -111,7 +111,8 @@ Done: 256-color output mode (0.3.5), current time segment + wizard step (0.3.6),
 ## Starter prompts
 
 - Session 1: "Read odd/HANDOFF.md Session 1. Measure and fix pwsh startup for W10k: replace the slow Add-Type DLL loading if safe, verify tests, and report measured before/after. Keep scope to startup performance."
-- Session 2: "Read odd/HANDOFF.md Session 2. Design the environment-variable-driven, extensible config for w10k; inspect the local tide/p10k clones; propose the design and get my approval before coding."
+- Session 2a — Engram mirror (run first, fresh session): "Read odd/HANDOFF.md 'Engram memory persistence blocked in long-lived sessions'. Confirm Engram writes work from this fresh session, then mirror the full current odd/tasks/w10k.md to project w10k topic odd/w10k/tasks with capture_prompt false, and report the observation id. If writes still fail, diagnose the project id mismatch without editing opencode.db."
+- Session 2b — Config redesign: "Read odd/HANDOFF.md Session 2. Design the environment-variable-driven, extensible config for w10k; inspect the local tide/p10k clones; propose the design and get my approval before coding."
 
 ## Engram memory persistence blocked in long-lived sessions (diagnosed 2026-12-19, PENDING for next session)
 
