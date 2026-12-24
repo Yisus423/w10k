@@ -105,22 +105,24 @@ Done: 256-color output mode (0.3.5), current time segment + wizard step (0.3.6),
 - Automated Pester tests for startup discovery (R3-2).
 - Review lineage `review-a8510ee63a4a66f9` is stuck at `targeted_validation_required` (OpenCode relay refused the validator role twice). Review never blocks delivery; releasing authority needs maintainer/user authorization. Do not re-run that ceremony.
 - Latest commits `cba2b43` and `150ee73` were assessed medium/`under_budget` (no native review due).
-- Engram mirror of `odd/tasks/w10k.md` is pending: `mem_save` fails with `foreign-project` (cannot resolve the OpenCode runtime session). The file is the source of truth.
+- Engram mirror of `odd/tasks/w10k.md` is done (fresh session, 2026-12-24): split into observations 1328 and 1330 because the doc exceeds Engram's 50,000-byte observation cap (see the Engram section below). The file remains the source of truth; refresh both parts after task-doc changes.
 - Commit `c50e046` (installer lock handling): native review was declined for that candidate ("Saltear esta vez"), exit 0, no review record; delivery is unaffected.
 
 ## Starter prompts
 
 - Session 1: "Read odd/HANDOFF.md Session 1. Measure and fix pwsh startup for W10k: replace the slow Add-Type DLL loading if safe, verify tests, and report measured before/after. Keep scope to startup performance."
-- Session 2a — Engram mirror (run first, fresh session): "Read odd/HANDOFF.md 'Engram memory persistence blocked in long-lived sessions'. Confirm Engram writes work from this fresh session, then mirror the full current odd/tasks/w10k.md to project w10k topic odd/w10k/tasks with capture_prompt false, and report the observation id. If writes still fail, diagnose the project id mismatch without editing opencode.db."
+- Session 2a — Engram mirror (DONE 2026-12-24, fresh session): stored as observations 1328 + 1330; see the Engram section below.
 - Session 2b — Config redesign: "Read odd/HANDOFF.md Session 2. Design the environment-variable-driven, extensible config for w10k; inspect the local tide/p10k clones; propose the design and get my approval before coding."
 
-## Engram memory persistence blocked in long-lived sessions (diagnosed 2026-12-19, PENDING for next session)
+## Engram memory persistence (diagnosed 2026-12-19, RESOLVED 2026-12-24)
 
 Symptom: every attributed Engram write (`mem_save`, `mem_save_prompt`, `mem_session_summary`, `mem_capture_passive`) fails with `gentle-engram could not resolve an authoritative OpenCode runtime session for mem_save [foreign-project]`. Read-only diagnostics work (`mem_current_project` resolves `w10k`, `mem_doctor` ok 10/10). Because of this, the Engram mirror of `odd/tasks/w10k.md` under `odd/w10k/tasks` is still pending; the local file is the source of truth.
 
 Diagnosis (2026-12-20): in `~/.config/opencode/plugins/engram.ts`, `sessionOwnershipFailure()` (line ~583 in current main, ~544 in installed 3.7.2) returns `foreign-project` when the session's `projectID` differs from `ctx.location.project.id`; there is no same-worktree/directory fallback. In `opencode.db` (`session_v2`), this root session (`ses_da252145effd8RpQwREkk0hFGX`) has `project_id = 4df16e34153568a76e31a6d7a19f12563d275684` = the repo's **root commit SHA**, which OpenCode uses as project id when the repo has no git remote. After `origin` (`https://github.com/Yisus423/Windows10k.git`) was added, OpenCode computed the current project id as SHA1(`git-remote:github.com/Yisus423/Windows10k`) = `41ddcf648055b7ee1a73a635a476e56e3db3d349`. The `project` table holds three rows for the same worktree: `329336...` (vcs null, Dec 9), `4df16e...` (root commit, Dec 10), `41ddcf...` (git-remote hash, Dec 11, currently active). New sessions/subagents get `41ddcf`; only the long-lived root session kept the old id, so Engram refuses its writes. Verified that Engram issue #1926 (closed) was only the `global` sentinel case; current main still compares raw ids. Filed the stale-id case as https://github.com/Gentleman-Programming/engram/issues/2620 (`type:bug`, `status:needs-review`, 2026-12-20).
 
-Next session:
-- Start a FRESH OpenCode session from `C:\Users\jesus\proyectos\w10k` (do not reuse this old session) and retry `mem_save` / `mem_session_summary`; a fresh session should carry the active project id (`41ddcf64...`) and the mirror can be written.
-- If a fresh session still reports `foreign-project`, compare its `session_v2.project_id` with the active `project.id` and the plugin's `ctx.location.project.id`; duplicated `project` rows for the same worktree are the likely culprit. Do not delete or rewrite `opencode.db` rows without a backup and explicit user authorization.
-- After persistence works, mirror `odd/tasks/w10k.md` (full doc) to Engram topic `odd/w10k/tasks` (project `w10k`, `capture_prompt: false`).
+Resolution (2026-12-24, fresh session): writes work — no `foreign-project`, `mem_current_project` resolved `w10k` (git_remote), `mem_save` succeeded. `opencode.db` was not touched.
+
+Mirror of `odd/tasks/w10k.md` (project `w10k`, scope project, type architecture, `capture_prompt: false`):
+- The full doc is 78,627 bytes and Engram silently truncates a single observation past 50,000 bytes, so the mirror is split at the L25 boundary: topic `odd/w10k/tasks` → observation 1328 (part 1/2: header, Specs, Tasks, Log L1–L24; includes a pointer to part 2) and topic `odd/w10k/tasks/part2` → observation 1330 (part 2/2: Log L25–L41). Readback confirmed L1–L41 are present across the two.
+- Refresh rule: keep the same two topics and the L25 split when re-mirroring; each part must stay under 50,000 bytes or it truncates silently.
+- Only the long-lived root session kept the stale root-commit project id; a fresh session carries the active `41ddcf64...` id. If a future session ever sees `foreign-project` again, compare `session_v2.project_id` with the active `project.id` and the plugin's `ctx.location.project.id`; do not delete or rewrite `opencode.db` rows without a backup and explicit user authorization.
