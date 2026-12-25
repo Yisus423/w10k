@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+
+      - name: Fetch gitstatusd
+        run: ./scripts/fetch-gitstatusd.ps1
+
+      - name: Run C# tests
+        run: dotnet test tests/W10k.Core.Tests --nologo -v minimal
+
+      - name: Run prompt simulations
+        run: |
+          $failed = $false
+          foreach ($name in 'colors', 'duration', 'duration-stale', 'time', 'extend') {
+            Write-Host "::group:: $name-sim"
+            & pwsh -NoProfile -NoLogo -File "tests/$name-sim.ps1"
+            $code = $LASTEXITCODE
+            Write-Host "::endgroup::"
+            if ($code -ne 0) {
+              Write-Host "::error::$name-sim exited $code"
+              $failed = $true
+            }
+          }
+          if ($failed) { exit 1 }
+
+      - name: Install Pester 5
+        run: |
+          Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
+          Install-Module Pester -MinimumVersion 5.0 -MaximumVersion 5.99.99 -Force -SkipPublisherCheck -Scope CurrentUser
+          (Get-Module -ListAvailable Pester | Sort-Object Version -Descending | Select-Object -First 1).Version
+
+      - name: Run Pester 5 tests
+        run: |
+          $paths = @(Get-ChildItem tests -Filter '*.Tests.ps1' | ForEach-Object FullName)
+          $config = New-PesterConfiguration
+          $config.Run.Path = $paths
+          $config.Run.PassThru = $true
+          $config.Output.Verbosity = 'Detailed'
+          $result = Invoke-Pester -Configuration $config
+          if ($result.FailedCount -gt 0) { exit 1 }
+
+      - name: Installer smoke from scratch
+        run: |
+          $dest = Join-Path $env:RUNNER_TEMP 'w10k-modules'
+          & ./scripts/install.ps1 -Destination $dest -NoProfileImport
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $installed = Get-ChildItem -Directory (Join-Path $dest 'W10k') | Sort-Object Name -Descending | Select-Object -First 1
+          $env:PSModulePath = "$dest;$env:PSModulePath"
+          Import-Module W10k -Force
+          $module = Get-Module W10k | Select-Object -First 1
+          Write-Host "imported $($module.Version) from $($module.ModuleBase)"
+          if (-not $module.ModuleBase.StartsWith($installed.FullName)) {
+            throw "wrong module base: $($module.ModuleBase)"
+          }
+          w10k version
