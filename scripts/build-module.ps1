@@ -20,6 +20,7 @@ if ($LASTEXITCODE -ne 0) { throw 'dotnet build failed' }
 
 Copy-Item -Force (Join-Path $root 'src/W10k.Module/W10k.psd1') $out
 Copy-Item -Force (Join-Path $root 'src/W10k.Module/W10k.psm1') $out
+Copy-Item -Force (Join-Path $root 'src/W10k.Module/StartupDiscovery.ps1') $out
 
 if (-not $SkipDaemon) {
     $srcDaemon = Join-Path $root 'bin\gitstatusd'

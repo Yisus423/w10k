@@ -25,6 +25,11 @@ $script:engine = [W10k.Engine]::Start($PSScriptRoot)
 $script:w10kTransientInstalled = $false
 $script:glyphFallback = $false
 $script:registrationWarnings = @()
+$startupLibrary = Join-Path $PSScriptRoot 'StartupDiscovery.ps1'
+if (-not (Test-Path -LiteralPath $startupLibrary)) {
+    throw "StartupDiscovery.ps1 is missing next to W10k.psm1. Run scripts/build-module.ps1."
+}
+. $startupLibrary
 
 # S19: configuration is environment-only (no config file). Process $env:W10K_* wins; values
 # persisted at User scope (written by configure or setx) are the fallback, so a new shell and
@@ -717,77 +722,6 @@ function script:Write-W10kCheck {
     }
 }
 
-# A shell started with -NoProfile never reads $PROFILE; Windows Terminal profiles often
-# dot-source their own file instead. Every candidate is inspected, and the one that defines
-# the active prompt is the one that has to import W10k.
-function script:Get-W10kStartupFiles {
-    $files = @(
-        [pscustomobject]@{ Path = $PROFILE.CurrentUserAllHosts; Kind = 'profile' }
-        [pscustomobject]@{ Path = $PROFILE.CurrentUserCurrentHost; Kind = 'profile' }
-    )
-    $script:w10kSettingsWarning = $null
-    $settings = Join-Path $env:LOCALAPPDATA 'Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState\settings.json'
-    if (Test-Path -LiteralPath $settings) {
-        $json = $null
-        # JSONC comments or a half-written file: keep the failure visible instead of silently
-        # falling back to $PROFILE and reporting a wrong startup file as fixed.
-        try { $json = Get-Content -LiteralPath $settings -Raw | ConvertFrom-Json }
-        catch { $script:w10kSettingsWarning = 'could not read Windows Terminal settings.json: ' + $_.Exception.Message }
-        if ($json) {
-            foreach ($p in @($json.profiles.list)) {
-                if (-not $p) { continue }
-                $cmd = ''
-                try { $cmd = [string]$p.commandline } catch { }
-                if (-not $cmd) { continue }
-                # A quoted path may contain spaces; an unquoted token never does.
-                $pattern = '(["\x27])((?:[A-Za-z]:[\\/]|\\\\|~[\\/]|\$HOME[\\/]|\$env:USERPROFILE[\\/])[^"\x27]*\.ps1)\1|[^\s"\x27]+\.ps1'
-                foreach ($match in [regex]::Matches($cmd, $pattern)) {
-                    $path = if ($match.Groups[2].Success) { $match.Groups[2].Value } else { $match.Value }
-                    $path = $path -replace '(?i)^~', $HOME
-                    $path = $path -replace '(?i)^\$home', $HOME
-                    $path = $path -replace '(?i)^\$env:userprofile', $HOME
-                    $path = [Environment]::ExpandEnvironmentVariables($path)
-                    $path = $path.Trim('"', "'")
-                    if ($path -and -not $path.Contains('$')) {
-                        $files += [pscustomobject]@{ Path = $path; Kind = 'terminal' }
-                    }
-                }
-            }
-        }
-    }
-    return $files | Where-Object { -not [string]::IsNullOrWhiteSpace($_.Path) } |
-        Sort-Object Path, Kind -Unique
-}
-
-function script:Get-W10kStartupStatus {
-    foreach ($f in (Get-W10kStartupFiles)) {
-        $exists = Test-Path -LiteralPath $f.Path
-        $imports = $false
-        $definesPrompt = $false
-        if ($exists) {
-            try {
-                $text = Get-Content -LiteralPath $f.Path -Raw
-                $imports = [bool]($text -match 'Import-Module\s+W10k')
-                $definesPrompt = [bool]($text -match '(?m)^\s*function\s+(global:)?prompt\b')
-            }
-            catch { }
-        }
-        [pscustomobject]@{
-            Path = $f.Path; Kind = $f.Kind; Exists = $exists
-            Imports = $imports; DefinesPrompt = $definesPrompt
-        }
-    }
-}
-
-function script:Add-W10kStartupImport([string] $Path) {
-    $dir = Split-Path -Parent $Path
-    if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
-    if (-not (Test-Path -LiteralPath $Path)) { New-Item -ItemType File -Force -Path $Path | Out-Null }
-    # Appended last on purpose: the last definition of prompt wins, so W10k replaces the
-    # profile's own prompt instead of being replaced by it.
-    $nl = [Environment]::NewLine
-    Add-Content -LiteralPath $Path -Value ($nl + '# w10k prompt' + $nl + 'Import-Module W10k -ErrorAction SilentlyContinue')
-}
 function script:Get-W10kTerminalFonts {
     $settings = Join-Path $env:LOCALAPPDATA 'Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState\settings.json'
     if (-not (Test-Path -LiteralPath $settings)) { return @() }
@@ -820,14 +754,11 @@ function script:Invoke-W10kDoctor {
     Write-Host ''
     Write-W10kCheck 'module' ('W10k {0} at {1}' -f $version, $moduleBase) 'ok'
 
-    $startups = @(Get-W10kStartupStatus)
-    # The file that writes the active prompt is the one that must import W10k.
-    $importTarget = $startups | Where-Object { $_.Exists -and $_.DefinesPrompt } | Select-Object -First 1
-    if (-not $importTarget) { $importTarget = $startups | Where-Object { $_.Exists -and $_.Kind -eq 'terminal' } | Select-Object -First 1 }
-    # Both $PROFILE scripts load in a normal shell, so a file that already imports W10k must win
-    # over the path-sorted profile pick; otherwise -Fix appends a duplicate import next to it.
-    if (-not $importTarget) { $importTarget = $startups | Where-Object { $_.Imports } | Select-Object -First 1 }
-    if (-not $importTarget) { $importTarget = $startups | Where-Object { $_.Kind -eq 'profile' } | Select-Object -First 1 }
+    $startupWarning = $null
+    $startupFiles = @(Get-W10kStartupFiles -Warning ([ref]$startupWarning))
+    $script:w10kSettingsWarning = $startupWarning
+    $startups = @(Get-W10kStartupStatus -Files $startupFiles)
+    $importTarget = Select-W10kStartupImport -Startups $startups
     $imported = [bool]($importTarget -and $importTarget.Imports)
 
     if ($imported) {

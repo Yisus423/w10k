@@ -64,121 +64,12 @@ shells pick the highest version automatically.
     return
 }
 
+. (Join-Path $PSScriptRoot 'install-helpers.ps1')
+. (Join-Path $PSScriptRoot '..\src\W10k.Module\StartupDiscovery.ps1')
+
 function Write-Step([string] $Message) { Write-Host "==> $Message" -ForegroundColor Cyan }
 function Write-Ok([string] $Message) { Write-Host "    ok: $Message" -ForegroundColor Green }
 function Write-Warn([string] $Message) { Write-Host "    warn: $Message" -ForegroundColor Yellow }
-
-# A mapped assembly or a running gitstatusd cannot be overwritten. Opening the file with no
-# sharing fails exactly when another process still holds it, which is the condition that would
-# otherwise surface much later as an obscure "being used by another process" copy error.
-function Test-W10kFileLocked([string] $Path) {
-    if (-not (Test-Path -LiteralPath $Path)) { return $false }
-    try {
-        $stream = [System.IO.File]::Open($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::None)
-        $stream.Dispose()
-        return $false
-    }
-    catch { return $true }
-}
-
-# Compares two module trees by relative path and SHA256, so a locked install that already holds
-# exactly this build is reported as up to date instead of gaining a new version directory.
-function Test-W10kSameTree([string] $Left, [string] $Right) {
-    $hashes = Get-W10kTreeHashes $Left
-    $other = Get-W10kTreeHashes $Right
-    if ($hashes.Count -ne $other.Count) { return $false }
-    foreach ($key in $hashes.Keys) {
-        if (-not $other.ContainsKey($key) -or $other[$key] -ne $hashes[$key]) { return $false }
-    }
-    return $true
-}
-
-# Relative path -> SHA256 for every file, except the manifest's ModuleVersion line: a side-by-side
-# copy is expected to advertise the bumped version and is otherwise byte-identical.
-function Get-W10kTreeHashes([string] $Root) {
-    $rootPath = (Resolve-Path -LiteralPath $Root).Path.TrimEnd('\', '/')
-    $map = @{}
-    foreach ($file in Get-ChildItem -Recurse -File -LiteralPath $rootPath) {
-        $relative = $file.FullName.Substring($rootPath.Length).TrimStart('\', '/')
-        if ($relative -eq 'W10k.psd1') {
-            $manifest = [regex]::Replace([System.IO.File]::ReadAllText($file.FullName), '(?m)^\s*ModuleVersion\s*=.*$', '')
-            $map[$relative] = 'text:' + $manifest
-        }
-        else {
-            $map[$relative] = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
-        }
-    }
-    return $map
-}
-
-# The copied manifest must advertise the bumped version, or PowerShell would treat it as a
-# duplicate of the locked install and never pick it.
-function Set-W10kManifestVersion([string] $Path, [string] $Version) {
-    $bytes = [System.IO.File]::ReadAllBytes($Path)
-    $bom = $bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF
-    $text = [System.IO.File]::ReadAllText($Path)
-    $quoted = "'" + $Version + "'"
-    $pattern = "(?m)^(\s*ModuleVersion\s*=\s*)'[^']*'"
-    $text = [regex]::Replace($text, $pattern, ('${1}' + $quoted))
-    [System.IO.File]::WriteAllText($Path, $text, [System.Text.UTF8Encoding]::new($bom))
-}
-
-# Bumps the patch until the directory is free, so consecutive locked installs still land in
-# distinct directories and Import-Module keeps choosing the highest version.
-function Get-W10kNextVersion([string] $Parent, [string] $Version) {
-    $next = [version]$Version
-    do {
-        $next = [version]::new($next.Major, $next.Minor, $next.Build + 1)
-    } while (Test-Path -LiteralPath (Join-Path $Parent $next.ToString()))
-    return $next.ToString()
-}
-
-# A shell started with -NoProfile never reads $PROFILE; a Windows Terminal profile often
-# dot-sources its own file. The startup file that defines prompt is the one to edit.
-function Get-W10kStartupFiles {
-    $files = @(
-        [pscustomobject]@{ Path = $PROFILE.CurrentUserAllHosts; Kind = 'profile' }
-        [pscustomobject]@{ Path = $PROFILE.CurrentUserCurrentHost; Kind = 'profile' }
-    )
-    $settings = Join-Path $env:LOCALAPPDATA 'Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState\settings.json'
-    if (Test-Path -LiteralPath $settings) {
-        $json = $null
-        # JSONC comments or a half-written file: say so, because falling back to $PROFILE
-        # would report success for a shell that never reads it.
-        try { $json = Get-Content -LiteralPath $settings -Raw | ConvertFrom-Json }
-        catch { Write-Warn ('could not read Windows Terminal settings.json ({0}); startup discovery used $PROFILE only' -f $_.Exception.Message) }
-        if ($json) {
-            foreach ($p in @($json.profiles.list)) {
-                if (-not $p) { continue }
-                $cmd = ''
-                try { $cmd = [string]$p.commandline } catch { }
-                if (-not $cmd) { continue }
-                # A quoted path may contain spaces; an unquoted token never does.
-                $pattern = '(["\x27])((?:[A-Za-z]:[\\/]|\\\\|~[\\/]|\$HOME[\\/]|\$env:USERPROFILE[\\/])[^"\x27]*\.ps1)\1|[^\s"\x27]+\.ps1'
-                foreach ($match in [regex]::Matches($cmd, $pattern)) {
-                    $path = if ($match.Groups[2].Success) { $match.Groups[2].Value } else { $match.Value }
-                    $path = $path -replace '(?i)^~', $HOME
-                    $path = $path -replace '(?i)^\$home', $HOME
-                    $path = $path -replace '(?i)^\$env:userprofile', $HOME
-                    $path = [Environment]::ExpandEnvironmentVariables($path)
-                    $path = $path.Trim('"', "'")
-                    if ($path -and -not $path.Contains('$')) {
-                        $files += [pscustomobject]@{ Path = $path; Kind = 'terminal' }
-                    }
-                }
-            }
-        }
-    }
-    return $files | Where-Object { -not [string]::IsNullOrWhiteSpace($_.Path) } | Sort-Object Path, Kind -Unique
-}
-
-function Add-W10kProfileImport([string] $Path) {
-    $dir = Split-Path -Parent $Path
-    if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
-    if (-not (Test-Path -LiteralPath $Path)) { New-Item -ItemType File -Force -Path $Path | Out-Null }
-    $nl = [Environment]::NewLine
-    Add-Content -LiteralPath $Path -Value ($nl + '# w10k prompt' + $nl + 'Import-Module W10k -ErrorAction SilentlyContinue')
-}
 
 Write-Step 'Checking PowerShell version'
 $pv = $PSVersionTable.PSVersion
@@ -377,23 +268,11 @@ try {
     }
 
     Write-Step 'Checking the PowerShell startup file'
-    $startups = @(Get-W10kStartupFiles | ForEach-Object {
-        $exists = Test-Path -LiteralPath $_.Path
-        $imports = $false
-        $definesPrompt = $false
-        if ($exists) {
-            $content = Get-Content -LiteralPath $_.Path -Raw -ErrorAction SilentlyContinue
-            $imports = [bool]($content -match 'Import-Module\s+W10k')
-            $definesPrompt = [bool]($content -match '(?m)^\s*function\s+(global:)?prompt\b')
-        }
-        [pscustomobject]@{ Path = $_.Path; Kind = $_.Kind; Exists = $exists; Imports = $imports; DefinesPrompt = $definesPrompt }
-    })
-    $importTarget = $startups | Where-Object { $_.Exists -and $_.DefinesPrompt } | Select-Object -First 1
-    if (-not $importTarget) { $importTarget = $startups | Where-Object { $_.Exists -and $_.Kind -eq 'terminal' } | Select-Object -First 1 }
-    # Both $PROFILE scripts load in a normal shell, so a file that already imports W10k must win
-    # over the path-sorted profile pick; otherwise this appends a duplicate import next to it.
-    if (-not $importTarget) { $importTarget = $startups | Where-Object { $_.Imports } | Select-Object -First 1 }
-    if (-not $importTarget) { $importTarget = $startups | Where-Object { $_.Kind -eq 'profile' } | Select-Object -First 1 }
+    $startupWarning = $null
+    $startupFiles = @(Get-W10kStartupFiles -Warning ([ref]$startupWarning))
+    if ($startupWarning) { Write-Warn $startupWarning }
+    $startups = @(Get-W10kStartupStatus -Files $startupFiles)
+    $importTarget = Select-W10kStartupImport -Startups $startups
 
     if (-not $importTarget) {
         Write-Warn 'could not resolve a PowerShell startup file'
@@ -416,7 +295,7 @@ try {
         $ask = -not $AddToProfile -and -not [Console]::IsInputRedirected
         if ($ask) { $answer = Read-Host "    add 'Import-Module W10k' to $($importTarget.Path)? [Y/n]" }
         if ($answer -eq '' -or $answer -match '^(y|yes|s|si|sí)$') {
-            Add-W10kProfileImport $importTarget.Path
+            Add-W10kStartupImport $importTarget.Path
             Write-Ok "added Import-Module W10k to $($importTarget.Path)"
         }
         else {
