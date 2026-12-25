@@ -103,6 +103,7 @@ Done: 256-color output mode (0.3.5), current time segment + wizard step (0.3.6),
 - Session 1: "Read odd/HANDOFF.md Session 1. Measure and fix pwsh startup for W10k: replace the slow Add-Type DLL loading if safe, verify tests, and report measured before/after. Keep scope to startup performance."
 - Session 2a — Engram mirror (DONE 2026-12-24, fresh session): stored as observations 1328 + 1330; see the Engram section below.
 - Session 2b — Config redesign (DONE 2026-12-24, 0.4.0): see Session 2 above; evidence in `odd/tasks/w10k.md` T35-T38/L43.
+- Session 3 — Release isolation + Pester (next): "Read odd/HANDOFF.md Release blockers and Backlog, README Before 1.0, and odd/tasks/w10k.md. Set up the isolated release test path for w10k: CI or a disposable Windows runner that installs from scratch and runs the C# suite, the five tests/*-sim.ps1 scripts (colors, duration, duration-stale, time, extend) and the installer checks. Add durable Pester 5 tests (R3-2) for startup discovery and the installer (lock handling, side-by-side versioning). First propose the runner (GitHub Actions Windows vs local disposable container/VM), its cost and side effects; get my approval, then implement. Keep the -h/help text, README, SPEC and odd docs updated, commit work units on feat/w10k-v1, and refresh the stale Engram mirror (odd/w10k/tasks + odd/w10k/tasks/part2, L25 split, each under 50 KB) at the end. Report exact local and CI evidence."
 
 ## Engram memory persistence (diagnosed 2026-12-19, RESOLVED 2026-12-24)
 
