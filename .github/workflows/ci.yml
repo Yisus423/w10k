@@ -52,7 +52,7 @@ jobs:
           $config.Run.PassThru = $true
           $config.Output.Verbosity = 'Detailed'
           $result = Invoke-Pester -Configuration $config
-          if ($result.FailedCount -gt 0) { exit 1 }
+          if ($result.Result -ne 'Passed' -or $result.FailedCount -gt 0 -or $result.FailedContainersCount -gt 0 -or $result.FailedBlocksCount -gt 0) { exit 1 }
 
       - name: Installer smoke from scratch
         run: |

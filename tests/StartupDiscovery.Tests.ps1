@@ -54,7 +54,7 @@ Describe 'Get-W10kStartupFiles' {
 
         $files = @(Get-W10kStartupFiles -SettingsPath $settingsPath -HomePath $root -Profile $profile -Warning ([ref]$warning))
 
-        $warning | Should -Match 'could not read Windows Terminal settings\.json'
+        $warning | Should -Match '^could not read Windows Terminal settings\.json: .+'
         $files.Path | Should -Contain $profile.CurrentUserAllHosts
         $files.Path | Should -Contain $profile.CurrentUserCurrentHost
         @($files | Where-Object Kind -eq 'profile').Count | Should -Be 2

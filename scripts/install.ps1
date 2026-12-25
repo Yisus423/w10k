@@ -269,7 +269,7 @@ try {
 
     Write-Step 'Checking the PowerShell startup file'
     $startupWarning = $null
-    $startupFiles = @(Get-W10kStartupFiles -Warning ([ref]$startupWarning))
+    $startupFiles = @(Get-W10kStartupFiles -Warning ([ref]$startupWarning) -WarningFormat 'could not read Windows Terminal settings.json ({0}); startup discovery used $PROFILE only')
     if ($startupWarning) { Write-Warn $startupWarning }
     $startups = @(Get-W10kStartupStatus -Files $startupFiles)
     $importTarget = Select-W10kStartupImport -Startups $startups

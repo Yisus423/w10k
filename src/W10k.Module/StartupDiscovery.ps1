@@ -7,7 +7,8 @@ function Get-W10kStartupFiles {
         [string] $SettingsPath = (Join-Path $env:LOCALAPPDATA 'Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState\settings.json'),
         [string] $HomePath = $HOME,
         [object] $Profile = $PROFILE,
-        [ref] $Warning
+        [ref] $Warning,
+        [string] $WarningFormat = 'could not read Windows Terminal settings.json: {0}'
     )
 
     $files = @(
@@ -22,7 +23,7 @@ function Get-W10kStartupFiles {
         # falling back to $PROFILE and reporting a wrong startup file as fixed.
         try { $json = Get-Content -LiteralPath $settings -Raw | ConvertFrom-Json }
         catch {
-            $message = 'could not read Windows Terminal settings.json: ' + $_.Exception.Message
+            $message = $WarningFormat -f $_.Exception.Message
             if ($Warning) { $Warning.Value = $message } else { Write-Warning $message }
         }
         if ($json) {

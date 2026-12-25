@@ -301,6 +301,19 @@ Describe 'install.ps1' {
         Test-Path -LiteralPath $result.HostProfile | Should -BeFalse
     }
 
+    It 'warns with the baseline fallback detail when Windows Terminal settings.json is corrupt' {
+        $root = Join-Path $TestDrive 'badsettings'
+        $src = Join-Path $root 'src'
+        $dest = Join-Path $root 'modules'
+        New-W10kModuleFixture -Path $src -Version '0.4.0' -Tag 'fixture-1'
+        $settingsDir = Join-Path $root 'localappdata\Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState'
+        New-Item -ItemType Directory -Force -Path $settingsDir | Out-Null
+        Set-Content -LiteralPath (Join-Path $settingsDir 'settings.json') -Value '{ not valid json'
+        $result = Invoke-W10kInstaller -Root $root -ModuleSource $src -Destination $dest -NoProfileImport
+        $result.ExitCode | Should -Be 0
+        $result.Output | Should -Match 'could not read Windows Terminal settings\.json \(.+\); startup discovery used \$PROFILE only'
+    }
+
     It 'prints usage for -Help and -h and exits zero' {
         foreach ($flag in @('-Help', '-h')) {
             $output = (& pwsh -NoProfile -NoLogo -File $installScript $flag 2>&1 | Out-String)
