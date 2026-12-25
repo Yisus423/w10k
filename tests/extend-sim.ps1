@@ -15,6 +15,8 @@ $ErrorActionPreference = 'Stop'
 $root = '__ROOT__'
 $psm = '__PSM__'
 Set-Location -LiteralPath $root
+# $env:TEMP uses the 8.3 form on some runners (RUNNER~1); compare against the resolved provider path.
+$root = $PWD.ProviderPath
 $env:W10K_PRESET = 'lean'
 $env:W10K_SEPARATOR = 'nerd'
 $env:W10K_HEIGHT = 'one'
@@ -64,10 +66,14 @@ $p1 = Strip $raw1
 $firstNoAsync = -not $p1.Contains('cmd:v1')
 $firstHasSync = $p1.Contains('hi') -and -not $p1.Contains('bad')
 $styleHasColor = $raw1 -match '\x1b\[44m'
-$ctxOk = ($null -ne $global:seenCtx) -and ($global:seenCtx.Cwd -eq $root) -and (-not $global:seenCtx.HasGit)
+$ctxCwdMatch = ($null -ne $global:seenCtx) -and ($global:seenCtx.Cwd -eq $root)
+$ctxNoGit = ($null -ne $global:seenCtx) -and (-not $global:seenCtx.HasGit)
+$ctxOk = $ctxCwdMatch -and $ctxNoGit
 "FIRST_NO_ASYNC=$firstNoAsync"
 "FIRST_HAS_SYNC=$firstHasSync"
 "STYLE_OK=$styleHasColor"
+"CONTEXT_CWD_MATCH=$ctxCwdMatch"
+"CONTEXT_NO_GIT=$ctxNoGit"
 "CONTEXT_OK=$ctxOk"
 
 $appeared = $false
