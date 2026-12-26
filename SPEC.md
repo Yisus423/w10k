@@ -74,18 +74,31 @@ w10k/
 │   │   │   └── GitStatusClient.cs # Cliente stdin/stdout para gitstatusd
 │   │   └── Segments/              # IPromptSegment (Directory, Git, Duration, Status, Time)
 │   └── W10k.Module/               # Manifiesto PowerShell (.psd1) y script bootstrap (.psm1)
+│       └── StartupDiscovery.ps1   # Descubrimiento del arranque compartido con el instalador
 ├── bin/
 │   └── gitstatusd/                # Binario gitstatusd-windows-x86_64.exe
+├── .github/
+│   └── workflows/ci.yml           # CI en windows-latest: suite C#, sims, Pester 5 e instalador
 ├── scripts/
-│   └── install.ps1                # Instalador 1-liner (verifica pwsh 7+, ExecutionPolicy, Nerd Font)
+│   ├── install.ps1                # Instalador 1-liner (verifica pwsh 7+, ExecutionPolicy, Nerd Font)
+│   └── install-helpers.ps1        # Bloqueos de archivo, hashes y versionado side-by-side
 ├── skills/
 │   └── w10k-extend/SKILL.md       # Skill para extender w10k con ítems y paletas propias
 ├── tests/
 │   ├── W10k.Core.Tests/           # Pruebas unitarias C# (dotnet test)
-│   └── W10k.Benchmarks/           # BenchmarkDotNet (latencia de renderizado y memoria)
+│   ├── W10k.Benchmarks/           # BenchmarkDotNet (latencia de renderizado y memoria)
+│   ├── StartupDiscovery.Tests.ps1 # Pester 5: descubrimiento del archivo de arranque
+│   └── Installer.Tests.ps1        # Pester 5: bloqueos, side-by-side y smoke del instalador
 ├── SPEC.md
 └── README.md
 ```
+
+### 4.1 Pruebas y CI
+
+- `dotnet test tests/W10k.Core.Tests`: suite C# (127 pruebas).
+- `tests/{colors,duration,duration-stale,time,extend}-sim.ps1`: simulaciones del prompt en ConsoleHost con salida redirigida.
+- `tests/StartupDiscovery.Tests.ps1` y `tests/Installer.Tests.ps1` (Pester 5): descubrimiento del archivo de arranque y manejo de bloqueos/versiones side-by-side del instalador.
+- `.github/workflows/ci.yml` (GitHub Actions `windows-latest`): instala desde cero, descarga `gitstatusd`, corre la suite C#, las cinco simulaciones, Pester 5 y un smoke del instalador en un destino temporal con `-NoProfileImport`.
 
 ---
 

@@ -331,13 +331,33 @@ duration; otherwise it follows the duration inline. The wizard previews each
 option with p10k's sample time (`16:23:42` / `04:23:42 PM`) so the choice is
 deterministic, while the real prompt reads the system clock.
 
+## Tests and CI
+
+Run the checks locally from the repository root:
+
+```pwsh
+dotnet test tests/W10k.Core.Tests
+foreach ($n in 'colors', 'duration', 'duration-stale', 'time', 'extend') {
+    pwsh -NoProfile -File "tests/$n-sim.ps1"
+}
+# Pester 5 (Windows may bundle Pester 3)
+Install-Module Pester -MinimumVersion 5.0 -MaximumVersion 5.99.99 -Scope CurrentUser -Force
+Invoke-Pester -Path tests
+./scripts/install.ps1 -Destination (Join-Path $env:TEMP 'w10k-modules') -NoProfileImport
+```
+
+`.github/workflows/ci.yml` runs the same checks on `windows-latest` from a clean
+checkout: fetches `gitstatusd`, runs the C# suite and the five prompt
+simulations, installs Pester 5 and runs `tests/*.Tests.ps1` (startup discovery
+and installer lock/side-by-side behavior), and installs the module into a
+temporary destination with `-NoProfileImport`.
+
 ## Before 1.0
 
-- **Automated tests in a clean environment.** The C# suite and the piped
-  ConsoleHost scripts run on this machine, and the installer simulations live in
-  `%TEMP%`. Add CI (or a disposable Windows environment) that installs from
-  scratch and runs the suite, the installer checks and the prompt scripts, so a
-  release cannot depend on this machine's fonts, encoding or shell setup.
+- **Automated tests in a clean environment.** Covered by
+  `.github/workflows/ci.yml` on GitHub Actions `windows-latest` (see "Tests and
+  CI"). Remaining release follow-up: staging/rollback for partial install copies
+  (tracked in `odd/HANDOFF.md` Backlog).
 
 ## Licenses
 

@@ -1,6 +1,6 @@
 # w10k handoff — next sessions (2026-12-16)
 
-State: branch `feat/w10k-v1`, HEAD: tip of `feat/w10k-v1`, module version 0.4.0. Unpushed commits exist; push/PR/merge stay user decisions. Current behavior specs live in `odd/tasks/w10k.md` (S1–S24, T1–T38, L1–L43). Worktree is clean after the env-config/extensibility commits.
+State: branch `feat/w10k-v1`, HEAD: tip of `feat/w10k-v1`, module manifest 0.3.10 (Session 2 docs called it 0.4.0; not bumped). Current behavior specs live in `odd/tasks/w10k.md` (S1–S25, T1–T41, L1–L47). Worktree clean after the Session 3 docs commit; push/PR/merge stay user decisions.
 
 ## Session 1 — Shell startup performance (done 2026-12-16, commit `296c580`)
 
@@ -81,21 +81,36 @@ Gaps documented in README/SPEC: async values appear on the next prompt (no mid-l
 
 Docs/skill: README/SPEC/odd/HANDOFF updated; `skills/w10k-extend/SKILL.md` added; sims converted to env config and new `tests/extend-sim.ps1`. Evidence in `odd/tasks/w10k.md` T35-T38/L43.
 
+## Session 3 — Release isolation, Pester 5 and CI (done 2026-12-26, commits `a9ffaae..7662d42` + docs)
+
+- Shared startup discovery moved to `src/W10k.Module/StartupDiscovery.ps1` and installer helpers to `scripts/install-helpers.ps1`; `W10k.psm1`, `install.ps1` and `build-module.ps1` updated (`a9ffaae`).
+- Pester 5 suites `tests/StartupDiscovery.Tests.ps1` + `tests/Installer.Tests.ps1` (18 tests) and CI workflow `.github/workflows/ci.yml` on `windows-latest` from scratch: C# suite, five `tests/*-sim.ps1`, Pester 5, installer smoke with `-NoProfileImport` (`2c7e0c8`, `81108fd`, `5be638f`).
+- Native review `review-517a72f240a39ffc` (base `c8d5d9a`, lenses resilience/readability/reliability) found two CRITICAL regressions; bounded correction `7662d42` restored the installer warning text exactly and hardened the Pester CI gate to check `Result`, `FailedContainersCount` and `FailedBlocksCount`. The targeted validator passed and exact acknowledgement burned authority.
+- Evidence: local Pester 5.9.2 18/18; CI run `52008298185` green (C# 127/127, five sims PASS, Pester 18/18, installer `0.3.10`). Earlier run `51739437118` green after fixing extend-sim `%TEMP%` 8.3 path (`5be638f`). Full detail in `odd/tasks/w10k.md` T39-T41/L46-L47.
+- Non-blocking review advisories were moved to Backlog (below).
+
 ## Release blockers (before 1.0)
 
 User's release list (2026-12-17); the same items are documented in README "Before 1.0":
 
-1. **CI or a disposable Windows environment.** Install from scratch and run the C# suite, the installer simulations and the piped prompt scripts, so a release cannot depend on this machine's fonts, encoding or shell setup. This absorbs backlog R3-2 (durable Pester tests).
+1. **CI or a disposable Windows environment (DONE 2026-12-26).** Covered by `.github/workflows/ci.yml` on GitHub Actions `windows-latest` from scratch: C# suite, five prompt sims, Pester 5 (startup discovery + installer lock/side-by-side), installer smoke; evidence L46-L47, CI runs 51739437118 and 52008298185. No release blockers remain on this list.
 
-Done: 256-color output mode (0.3.5), current time segment + wizard step (0.3.6), prompt-colors wizard step + ColorMode config (0.3.7), 8-color ANSI option (0.3.8), p10k/tide palette parity (0.3.9), env-only config, item lists, env color overrides, sync/async custom items, `w10k reload` and the user extension skill (0.4.0), see above.
-## Backlog (native-review follow-ups, not started)
+Done: 256-color output mode (0.3.5), current time segment + wizard step (0.3.6), prompt-colors wizard step + ColorMode config (0.3.7), 8-color ANSI option (0.3.8), p10k/tide palette parity (0.3.9), env-only config + extensibility (0.4.0 docs/package; manifest remains 0.3.10), release isolation + Pester 5 + CI (2026-12-26), see above.
+## Backlog (native-review follow-ups)
 
 - Staging/rollback for partial install copies (`scripts/install.ps1`, R4-1 deeper half).
-- Deduplicate startup discovery between module (`w10k doctor`) and installer (R2/R3-5).
-- Automated Pester tests for startup discovery (R3-2).
-- Review lineage `review-a8510ee63a4a66f9` is stuck at `targeted_validation_required` (OpenCode relay refused the validator role twice). Review never blocks delivery; releasing authority needs maintainer/user authorization. Do not re-run that ceremony.
+- Advisory follow-ups from approved review `review-517a72f240a39ffc` (non-blocking):
+  - R4-1/R4-2: fallback or clearer failure when `StartupDiscovery.ps1` or `scripts/install-helpers.ps1` is missing (module import fails after Engine start; standalone `install.ps1` dot-sources missing files).
+  - R2-1: single warning mechanism for `Get-W10kStartupFiles` (`[ref] $Warning` vs `Write-Warning`).
+  - R2-2: one shared Windows Terminal `settings.json` path constant (startup discovery vs font discovery).
+  - R2-3: share one `ModuleVersion` regex between tree hashing and manifest rewrite.
+  - R2-4: discover `tests/*-sim.ps1` in CI instead of hardcoded five names.
+  - R2-5: one explicit template/argument quoting helper in `tests/Installer.Tests.ps1`.
+  - R3-3: doctor Pester test should isolate `$PROFILE`/`$HOME`.
+  - R3-4: test the module's missing-`StartupDiscovery.ps1` guard.
+- Review lineage `review-a8510ee63a4a66f9` was stuck at `targeted_validation_required` (older; do not re-run). Review lineage `review-517a72f240a39ffc` is now terminal `approved` with authority burned; a second validator attempt was needed after a provider free-limit refusal that reoffered the same slot.
 - Latest commits `cba2b43` and `150ee73` were assessed medium/`under_budget` (no native review due).
-- Engram mirror of `odd/tasks/w10k.md` is done (fresh session, 2026-12-24): split into observations 1328 and 1330 because the doc exceeds Engram's 50,000-byte observation cap (see the Engram section below). The file remains the source of truth; refresh both parts after task-doc changes.
+- Engram mirror of `odd/tasks/w10k.md`: refreshed in Session 3 (observations 1328 + 1330; split at L20, each under 50,000 bytes). The file remains the source of truth; refresh both parts after task-doc changes.
 - Commit `c50e046` (installer lock handling): native review was declined for that candidate ("Saltear esta vez"), exit 0, no review record; delivery is unaffected.
 
 ## Starter prompts
@@ -103,7 +118,8 @@ Done: 256-color output mode (0.3.5), current time segment + wizard step (0.3.6),
 - Session 1: "Read odd/HANDOFF.md Session 1. Measure and fix pwsh startup for W10k: replace the slow Add-Type DLL loading if safe, verify tests, and report measured before/after. Keep scope to startup performance."
 - Session 2a — Engram mirror (DONE 2026-12-24, fresh session): stored as observations 1328 + 1330; see the Engram section below.
 - Session 2b — Config redesign (DONE 2026-12-24, 0.4.0): see Session 2 above; evidence in `odd/tasks/w10k.md` T35-T38/L43.
-- Session 3 — Release isolation + Pester (next): "Read odd/HANDOFF.md Release blockers and Backlog, README Before 1.0, and odd/tasks/w10k.md. Set up the isolated release test path for w10k: CI or a disposable Windows runner that installs from scratch and runs the C# suite, the five tests/*-sim.ps1 scripts (colors, duration, duration-stale, time, extend) and the installer checks. Add durable Pester 5 tests (R3-2) for startup discovery and the installer (lock handling, side-by-side versioning). First propose the runner (GitHub Actions Windows vs local disposable container/VM), its cost and side effects; get my approval, then implement. Keep the -h/help text, README, SPEC and odd docs updated, commit work units on feat/w10k-v1, and refresh the stale Engram mirror (odd/w10k/tasks + odd/w10k/tasks/part2, L25 split, each under 50 KB) at the end. Report exact local and CI evidence."
+- Session 3 - Release isolation + Pester (DONE 2026-12-26): see Session 3 above; evidence in `odd/tasks/w10k.md` T39-T41/L46-L47.
+- Session 4 - Release hardening (next candidate): pick from Backlog (staging/rollback for partial install copies or approved-review advisories); keep `ModuleVersion` consistent before publishing.
 
 ## Engram memory persistence (diagnosed 2026-12-19, RESOLVED 2026-12-24)
 
@@ -113,7 +129,7 @@ Diagnosis (2026-12-20): in `~/.config/opencode/plugins/engram.ts`, `sessionOwner
 
 Resolution (2026-12-24, fresh session): writes work — no `foreign-project`, `mem_current_project` resolved `w10k` (git_remote), `mem_save` succeeded. `opencode.db` was not touched.
 
-Mirror of `odd/tasks/w10k.md` (project `w10k`, scope project, type architecture, `capture_prompt: false`):
-- The full doc is 78,627 bytes and Engram silently truncates a single observation past 50,000 bytes, so the mirror is split at the L25 boundary: topic `odd/w10k/tasks` → observation 1328 (part 1/2: header, Specs, Tasks, Log L1–L24; includes a pointer to part 2) and topic `odd/w10k/tasks/part2` → observation 1330 (part 2/2: Log L25–L41). Readback confirmed L1–L41 are present across the two.
-- Refresh rule: keep the same two topics and the L25 split when re-mirroring; each part must stay under 50,000 bytes or it truncates silently.
+Mirror of `odd/tasks/w10k.md` (project `w10k`, scope project, type architecture):
+- Refreshed 2026-12-26: the doc is 97,937 bytes and Engram truncates a single observation past 50,000 bytes, so the mirror is split at L20: topic `odd/w10k/tasks` → observation 1328 (part 1/2: header, Specs, Tasks, Log L1–L19; 49,602-byte content) and topic `odd/w10k/tasks/part2` → observation 1330 (part 2/2: Log L20–L47; 48,517-byte content). Readback confirmed L1–L47 are present across the two; L25 split would make part 1 58,602 bytes.
+- Refresh rule: keep the same two topics and a split near L20 (so both parts stay under 50,000 bytes) when re-mirroring; each part must be under 50,000 bytes or it truncates silently.
 - Only the long-lived root session kept the stale root-commit project id; a fresh session carries the active `41ddcf64...` id. If a future session ever sees `foreign-project` again, compare `session_v2.project_id` with the active `project.id` and the plugin's `ctx.location.project.id`; do not delete or rewrite `opencode.db` rows without a backup and explicit user authorization.
